@@ -20,6 +20,7 @@ import {
   PersistedPokerState,
   PlayerProfile,
   PokerSettings,
+  SavedTournament,
   SoundEvent,
   StructurePreset,
   TableStats,
@@ -38,12 +39,18 @@ function loadInitialState(): PersistedPokerState {
     tournamentTitle: 'Póker entre Amigos',
     presets: fallbackPresets,
     activePresetId: fallbackPresets[0].id,
+    savedTournaments: [],
+    activeSavedTournamentId: null,
     currentLevelIndex: 0,
     secondsRemaining: fallbackPresets[0].levels[0].durationMinutes * 60,
     totalElapsedSeconds: 0,
     settings: { ...DEFAULT_SETTINGS },
     tableStats: { ...DEFAULT_TABLE_STATS },
-    moneyConfig: { ...DEFAULT_MONEY_CONFIG },
+    moneyConfig: {
+      ...DEFAULT_MONEY_CONFIG,
+      payoutPercentages: [...DEFAULT_MONEY_CONFIG.payoutPercentages],
+      manualPayouts: [...DEFAULT_MONEY_CONFIG.manualPayouts],
+    },
     chips: DEFAULT_CHIPS.map((c) => ({ ...c })),
     playerDatabase: [],
     activePlayers: [],
@@ -114,6 +121,12 @@ export function usePokerClock() {
   const [tournamentTitle, setTournamentTitle] = useState<string>(initial.tournamentTitle);
   const [presets, setPresets] = useState<StructurePreset[]>(initial.presets);
   const [activePresetId, setActivePresetId] = useState<string>(initial.activePresetId);
+  const [savedTournaments, setSavedTournaments] = useState<SavedTournament[]>(
+    initial.savedTournaments ?? []
+  );
+  const [activeSavedTournamentId, setActiveSavedTournamentId] = useState<string | null>(
+    initial.activeSavedTournamentId ?? null
+  );
   const [currentLevelIndex, setCurrentLevelIndex] = useState<number>(initial.currentLevelIndex);
   const [secondsRemaining, setSecondsRemaining] = useState<number>(initial.secondsRemaining);
   const [totalElapsedSeconds, setTotalElapsedSeconds] = useState<number>(
@@ -231,6 +244,8 @@ export function usePokerClock() {
         tournamentTitle,
         presets,
         activePresetId,
+        savedTournaments,
+        activeSavedTournamentId,
         currentLevelIndex: safeLevelIndex,
         secondsRemaining,
         totalElapsedSeconds,
@@ -253,6 +268,8 @@ export function usePokerClock() {
     tournamentTitle,
     presets,
     activePresetId,
+    savedTournaments,
+    activeSavedTournamentId,
     safeLevelIndex,
     secondsRemaining,
     totalElapsedSeconds,
@@ -282,6 +299,8 @@ export function usePokerClock() {
     tournamentTitle,
     presets,
     activePresetId,
+    savedTournaments,
+    activeSavedTournamentId,
     settings,
     tableStats,
     moneyConfig,
@@ -1090,8 +1109,8 @@ export function usePokerClock() {
     setChips((prev) => (prev.length <= 1 ? prev : prev.filter((c) => c.id !== chipId)));
   }, []);
 
-  // Prize Pool & Payout Calculations
-  const prizePool = useMemo(() => {
+  // Prize Pool & Payout Calculations (Automatic % or Manual fixed amounts)
+  const calculatedPrizePool = useMemo(() => {
     const gross =
       tableStats.totalEntries * moneyConfig.buyIn +
       tableStats.totalRebuys * moneyConfig.rebuyCost +
@@ -1099,13 +1118,33 @@ export function usePokerClock() {
     return Math.max(0, gross - moneyConfig.tableFee);
   }, [tableStats, moneyConfig]);
 
+  const manualPrizesTotal = useMemo(
+    () => (moneyConfig.manualPayouts || []).reduce((sum, val) => sum + Math.max(0, val), 0),
+    [moneyConfig.manualPayouts]
+  );
+
+  const prizePool =
+    moneyConfig.payoutMode === 'manual' ? manualPrizesTotal : calculatedPrizePool;
+
   const payoutBreakdown = useMemo(() => {
+    if (moneyConfig.payoutMode === 'manual') {
+      return (moneyConfig.manualPayouts || []).map((amt, idx) => ({
+        place: idx + 1,
+        percentage: null as number | null,
+        amount: Math.max(0, Math.round(amt)),
+      }));
+    }
     return moneyConfig.payoutPercentages.map((pct, idx) => ({
       place: idx + 1,
       percentage: pct,
-      amount: Math.round((prizePool * pct) / 100),
+      amount: Math.round((calculatedPrizePool * pct) / 100),
     }));
-  }, [moneyConfig.payoutPercentages, prizePool]);
+  }, [
+    moneyConfig.payoutMode,
+    moneyConfig.manualPayouts,
+    moneyConfig.payoutPercentages,
+    calculatedPrizePool,
+  ]);
 
   const activeLeague = useMemo(
     () => leagues.find((l) => l.id === activeLeagueId) || null,
@@ -1119,13 +1158,17 @@ export function usePokerClock() {
 
       const rosterRebuys = activePlayers.reduce((s, p) => s + p.rebuys, 0);
       const rosterAddOns = activePlayers.filter((p) => p.addOn).length;
-      const actualPrizePool = Math.max(
+      const computedPool = Math.max(
         0,
         activePlayers.length * moneyConfig.buyIn +
           rosterRebuys * moneyConfig.rebuyCost +
           rosterAddOns * moneyConfig.addOnCost -
           moneyConfig.tableFee
       );
+      const actualPrizePool =
+        moneyConfig.payoutMode === 'manual'
+          ? (moneyConfig.manualPayouts || []).reduce((sum, val) => sum + Math.max(0, val), 0)
+          : computedPool;
 
       const orderedIds =
         winnerFirstOrderedPlayerIds && winnerFirstOrderedPlayerIds.length > 0
@@ -1144,8 +1187,13 @@ export function usePokerClock() {
           const p = activePlayers.find((ap) => ap.id === entryId);
           if (!p) return null;
           const position = index + 1;
-          const pctObj = moneyConfig.payoutPercentages[position - 1];
-          const prize = pctObj ? Math.round((actualPrizePool * pctObj) / 100) : 0;
+          let prize = 0;
+          if (moneyConfig.payoutMode === 'manual') {
+            prize = Math.max(0, Math.round(moneyConfig.manualPayouts?.[position - 1] ?? 0));
+          } else {
+            const pctObj = moneyConfig.payoutPercentages[position - 1];
+            prize = pctObj ? Math.round((actualPrizePool * pctObj) / 100) : 0;
+          }
           const cost =
             moneyConfig.buyIn +
             p.rebuys * moneyConfig.rebuyCost +
@@ -1310,12 +1358,224 @@ export function usePokerClock() {
     [settings.volume, settings.soundProfile]
   );
 
+  // Saved Complete Tournaments (1-Tap Game Day Launchers)
+  const activeSavedTournament = useMemo(
+    () => savedTournaments.find((t) => t.id === activeSavedTournamentId) || null,
+    [savedTournaments, activeSavedTournamentId]
+  );
+
+  const hasUnsavedTournamentChanges = useMemo(() => {
+    if (!activeSavedTournament) return false;
+    return (
+      activeSavedTournament.name !== tournamentTitle ||
+      activeSavedTournament.anteMode !== settings.anteMode ||
+      activeSavedTournament.startingStack !== tableStats.startingStack ||
+      activeSavedTournament.leagueId !== activeLeagueId ||
+      JSON.stringify(activeSavedTournament.levels) !== JSON.stringify(levels) ||
+      JSON.stringify(activeSavedTournament.moneyConfig) !== JSON.stringify(moneyConfig)
+    );
+  }, [
+    activeSavedTournament,
+    tournamentTitle,
+    settings.anteMode,
+    tableStats.startingStack,
+    activeLeagueId,
+    levels,
+    moneyConfig,
+  ]);
+
+  const saveCurrentAsTournament = useCallback(
+    (name: string, scheduleNote = ''): string => {
+      const cleanName = name.trim() || tournamentTitle.trim() || 'Mi Torneo';
+      const id = `tourney-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const blueprint: SavedTournament = {
+        id,
+        name: cleanName,
+        scheduleNote: scheduleNote.trim(),
+        presetName: activePreset.name,
+        levels: levels.map((l, idx) => ({ ...l, id: `${id}-l-${idx}` })),
+        anteMode: settings.anteMode,
+        startingStack: tableStats.startingStack,
+        moneyConfig: {
+          ...moneyConfig,
+          payoutPercentages: [...moneyConfig.payoutPercentages],
+          manualPayouts: [...(moneyConfig.manualPayouts || [])],
+        },
+        leagueId: activeLeagueId,
+        isFavorite: savedTournaments.length < 4,
+        updatedAt: new Date().toISOString(),
+      };
+      setSavedTournaments((prev) => [blueprint, ...prev]);
+      setActiveSavedTournamentId(id);
+      setTournamentTitle(cleanName);
+      showTemporaryBanner(`Torneo "${cleanName}" guardado para 1 toque`);
+      return id;
+    },
+    [
+      tournamentTitle,
+      activePreset.name,
+      levels,
+      settings.anteMode,
+      tableStats.startingStack,
+      moneyConfig,
+      activeLeagueId,
+      savedTournaments.length,
+      showTemporaryBanner,
+    ]
+  );
+
+  const updateActiveSavedTournament = useCallback(() => {
+    if (!activeSavedTournamentId) return;
+    setSavedTournaments((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeSavedTournamentId) return t;
+        return {
+          ...t,
+          name: tournamentTitle.trim() || t.name,
+          presetName: activePreset.name,
+          levels: levels.map((l, idx) => ({ ...l, id: `${t.id}-l-${idx}` })),
+          anteMode: settings.anteMode,
+          startingStack: tableStats.startingStack,
+          moneyConfig: {
+            ...moneyConfig,
+            payoutPercentages: [...moneyConfig.payoutPercentages],
+            manualPayouts: [...(moneyConfig.manualPayouts || [])],
+          },
+          leagueId: activeLeagueId,
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+    showTemporaryBanner('Cambios guardados en el torneo');
+  }, [
+    activeSavedTournamentId,
+    tournamentTitle,
+    activePreset.name,
+    levels,
+    settings.anteMode,
+    tableStats.startingStack,
+    moneyConfig,
+    activeLeagueId,
+    showTemporaryBanner,
+  ]);
+
+  const launchSavedTournament = useCallback(
+    (tournamentId: string) => {
+      const target = savedTournaments.find((t) => t.id === tournamentId);
+      if (!target) return;
+
+      const workingPresetId = `loaded-${target.id}`;
+      const clonedLevels = target.levels.map((l, idx) => ({
+        ...l,
+        id: `${workingPresetId}-lvl-${idx}`,
+      }));
+
+      setPresets((prev) => {
+        const exists = prev.some((p) => p.id === workingPresetId);
+        const workingPreset: StructurePreset = {
+          id: workingPresetId,
+          name: target.name,
+          description: target.scheduleNote || target.presetName,
+          isBuiltIn: false,
+          isFavorite: false,
+          levels: clonedLevels,
+        };
+        if (exists) {
+          return prev.map((p) => (p.id === workingPresetId ? workingPreset : p));
+        }
+        return [workingPreset, ...prev.filter((p) => !p.id.startsWith('loaded-'))];
+      });
+
+      setIsRunning(false);
+      setActivePresetId(workingPresetId);
+      setActiveSavedTournamentId(target.id);
+      setTournamentTitle(target.name);
+      setCurrentLevelIndex(0);
+      setSecondsRemaining((clonedLevels[0]?.durationMinutes ?? 20) * 60);
+      setTotalElapsedSeconds(0);
+      warningFiredForLevelRef.current = null;
+      lastCountdownSecondRef.current = null;
+      setSettings((prev) => ({ ...prev, anteMode: target.anteMode }));
+      setTableStats((prev) => ({ ...prev, startingStack: target.startingStack }));
+      setMoneyConfig({
+        ...target.moneyConfig,
+        payoutPercentages: [...target.moneyConfig.payoutPercentages],
+        manualPayouts: [...(target.moneyConfig.manualPayouts || [])],
+      });
+      if (target.leagueId && leagues.some((l) => l.id === target.leagueId)) {
+        setActiveLeagueId(target.leagueId);
+      }
+      showTemporaryBanner(`Torneo "${target.name}" cargado y listo`);
+    },
+    [savedTournaments, leagues, showTemporaryBanner]
+  );
+
+  const duplicateSavedTournament = useCallback(
+    (tournamentId: string) => {
+      const source = savedTournaments.find((t) => t.id === tournamentId);
+      if (!source) return;
+      const newId = `tourney-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const copy: SavedTournament = {
+        ...source,
+        id: newId,
+        name: `${source.name} (Copia)`,
+        levels: source.levels.map((l, idx) => ({ ...l, id: `${newId}-l-${idx}` })),
+        moneyConfig: {
+          ...source.moneyConfig,
+          payoutPercentages: [...source.moneyConfig.payoutPercentages],
+          manualPayouts: [...(source.moneyConfig.manualPayouts || [])],
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      setSavedTournaments((prev) => [copy, ...prev]);
+      showTemporaryBanner(`Duplicado: "${copy.name}"`);
+    },
+    [savedTournaments, showTemporaryBanner]
+  );
+
+  const updateSavedTournamentMeta = useCallback(
+    (tournamentId: string, patch: { name?: string; scheduleNote?: string }) => {
+      setSavedTournaments((prev) =>
+        prev.map((t) =>
+          t.id === tournamentId
+            ? {
+                ...t,
+                name: patch.name !== undefined ? patch.name.trim() || t.name : t.name,
+                scheduleNote:
+                  patch.scheduleNote !== undefined ? patch.scheduleNote.trim() : t.scheduleNote,
+                updatedAt: new Date().toISOString(),
+              }
+            : t
+        )
+      );
+    },
+    []
+  );
+
+  const toggleFavoriteSavedTournament = useCallback((tournamentId: string) => {
+    setSavedTournaments((prev) =>
+      prev.map((t) => (t.id === tournamentId ? { ...t, isFavorite: !t.isFavorite } : t))
+    );
+  }, []);
+
+  const deleteSavedTournament = useCallback(
+    (tournamentId: string) => {
+      setSavedTournaments((prev) => prev.filter((t) => t.id !== tournamentId));
+      if (activeSavedTournamentId === tournamentId) {
+        setActiveSavedTournamentId(null);
+      }
+    },
+    [activeSavedTournamentId]
+  );
+
   // Snapshot getter & remote/backup applier
   const getPersistedSnapshot = useCallback((): PersistedPokerState => {
     return {
       tournamentTitle,
       presets,
       activePresetId,
+      savedTournaments,
+      activeSavedTournamentId,
       currentLevelIndex: safeLevelIndex,
       secondsRemaining,
       totalElapsedSeconds,
@@ -1333,6 +1593,8 @@ export function usePokerClock() {
     tournamentTitle,
     presets,
     activePresetId,
+    savedTournaments,
+    activeSavedTournamentId,
     safeLevelIndex,
     secondsRemaining,
     totalElapsedSeconds,
@@ -1368,6 +1630,8 @@ export function usePokerClock() {
         setTournamentTitle(clean.tournamentTitle);
         setPresets(clean.presets);
         setActivePresetId(clean.activePresetId);
+        setSavedTournaments(clean.savedTournaments ?? []);
+        setActiveSavedTournamentId(clean.activeSavedTournamentId ?? null);
         setCurrentLevelIndex(clean.currentLevelIndex);
         setSecondsRemaining(clean.secondsRemaining);
         setTotalElapsedSeconds(clean.totalElapsedSeconds);
@@ -1432,6 +1696,17 @@ export function usePokerClock() {
     setTournamentTitle,
     presets,
     activePreset,
+    savedTournaments,
+    activeSavedTournamentId,
+    activeSavedTournament,
+    hasUnsavedTournamentChanges,
+    saveCurrentAsTournament,
+    updateActiveSavedTournament,
+    launchSavedTournament,
+    duplicateSavedTournament,
+    updateSavedTournamentMeta,
+    toggleFavoriteSavedTournament,
+    deleteSavedTournament,
     levels,
     currentLevelIndex: safeLevelIndex,
     currentLevel,
@@ -1450,6 +1725,7 @@ export function usePokerClock() {
     moneyConfig,
     chips,
     prizePool,
+    calculatedPrizePool,
     payoutBreakdown,
     averageStack,
     averageBigBlinds,

@@ -220,7 +220,9 @@ export const DEFAULT_MONEY_CONFIG: TournamentMoneyConfig = {
   addOnStack: 15000,
   tableFee: 0,
   rebuyMaxLevel: 6,
+  payoutMode: 'percentage',
   payoutPercentages: [50, 30, 20],
+  manualPayouts: [4000, 2400, 1600],
 };
 
 export const DEFAULT_LEAGUE: LeagueSeason = {
@@ -246,6 +248,7 @@ export const DEFAULT_SETTINGS: PokerSettings = {
   showHandRankings: false,
   showPayoutsOnClock: true,
   preGameIntroEnabled: false,
+  showCallClock: false,
   shotClockSeconds: 30,
   themeColor: 'crimson',
   clockDisplayMode: 'standard',

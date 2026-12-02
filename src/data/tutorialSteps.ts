@@ -28,7 +28,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     category: 'Inicio',
     title: 'Las 5 secciones principales',
     description:
-      'Cambia entre Reloj, Estructura (ciegas y fichas), Liga (jugadores e historial), Botes (All-In) y Ajustes.',
+      'Cambia entre Reloj, Torneos (torneos listos, ciegas y premios), Liga (jugadores e historial), Botes (All-In) y Ajustes.',
     tip: 'En móvil esta barra queda abajo para alcanzar todo con el pulgar.',
   },
   {
@@ -76,9 +76,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     tab: 'clock',
     targetSelector: '[data-tour="call-clock"]',
     category: 'Reloj',
-    title: 'Call the Clock y Modo TV',
+    title: 'Modo Minimalista y TV',
     description:
-      'Usa «Call Clock» para dar tiempo límite a una jugada, o cambia entre Modo Minimalista y Pantalla Completa.',
+      'Cambia entre vista completa o Modo Minimalista y proyéctalo en Modo TV. Si juegas a una sola mesa, puedes activar «Call the Clock» opcional en Ajustes.',
     tip: 'El Modo Minimalista muestra números gigantes para poner el móvil en el centro.',
   },
   {
@@ -96,9 +96,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     tab: 'clock',
     targetSelector: '[data-tour="clock-sidebar"]',
     category: 'Reloj',
-    title: 'Bote, fichas y escalera',
+    title: 'Bolsa de premios, fichas y escalera',
     description:
-      'Consulta el bote en fichas, reparto por puestos, valores de tus fichas y toca cualquier nivel de la lista para saltar.',
+      'Consulta la bolsa de premios, el reparto por puestos, valores de tus fichas y toca cualquier nivel de la lista para saltar.',
     tip: 'Puedes mostrar u ocultar cada bloque desde Ajustes.',
   },
   {
@@ -106,20 +106,20 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     tab: 'structure',
     targetSelector: '[data-tour="structure-presets"]',
     category: 'Estructura',
-    title: 'Plantillas y Quick Setup',
+    title: 'Mis Torneos listos en 1 toque',
     description:
-      'Elige Normal, Turbo, Deep Stack o Sit & Go, o abre «Quick Setup» para crear una estructura automática a medida.',
-    tip: 'Edita cualquier ciega, ante o descanso con los botones - / + de cada fila.',
+      'Guarda torneos completos (estructura, descansos, entrada, stack y premios) para lanzarlos el día del torneo con un solo toque.',
+    tip: 'Marca con estrella tus favoritos para verlos también en la barra rápida del Reloj.',
   },
   {
     id: 'structure-subtabs',
     tab: 'structure',
     targetSelector: '[data-tour="structure-subtabs"]',
     category: 'Estructura',
-    title: 'Entradas, premios y fichas',
+    title: 'Niveles, Premios (Auto o Manual) y Fichas',
     description:
-      'Configura entradas y porcentajes de premios en fichas, o personaliza colores y reparto inicial de tu maletín.',
-    tip: 'Procura que los porcentajes de premios sumen 100 %.',
+      'Edita ciegas y descansos, elige premios automáticos (%) o cantidades fijas manuales, y personaliza tu maletín.',
+    tip: 'Si usas reparto automático (%), procura que los porcentajes sumen 100 %.',
   },
   {
     id: 'league-roster',

@@ -26,7 +26,6 @@ import {
   LeagueStandingRow,
   PlayerLifetimeStat,
   formatChipValue,
-  formatFichas,
 } from '../hooks/usePokerClock';
 import { THEME_PALETTES } from '../data/presets';
 import { NumericInput } from './NumericInput';
@@ -100,15 +99,17 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
   const rosterRebuys = activePlayers.reduce((s, p) => s + p.rebuys, 0);
   const rosterAddOns = activePlayers.filter((p) => p.addOn).length;
   const rosterPrizePool =
-    activePlayers.length > 0
-      ? Math.max(
-          0,
-          activePlayers.length * moneyConfig.buyIn +
-            rosterRebuys * moneyConfig.rebuyCost +
-            rosterAddOns * moneyConfig.addOnCost -
-            moneyConfig.tableFee
-        )
-      : prizePool;
+    moneyConfig.payoutMode === 'manual'
+      ? (moneyConfig.manualPayouts || []).reduce((sum, val) => sum + Math.max(0, val), 0)
+      : activePlayers.length > 0
+        ? Math.max(
+            0,
+            activePlayers.length * moneyConfig.buyIn +
+              rosterRebuys * moneyConfig.rebuyCost +
+              rosterAddOns * moneyConfig.addOnCost -
+              moneyConfig.tableFee
+          )
+        : prizePool;
 
   const openConfirmFinish = () => {
     const defaultWinner = alivePlayers[0]?.id || activePlayers[0]?.id || '';
@@ -180,13 +181,13 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
               {
                 id: 'history',
                 label: `Historial (${completedGames.length})`,
-                tooltip: 'Consulta los resultados, posiciones, knockouts y botes en fichas de torneos anteriores.',
+                tooltip: 'Consulta los resultados, posiciones, knockouts y bolsas de premios de torneos anteriores.',
                 icon: History,
               },
               {
                 id: 'stats',
                 label: 'Estadísticas y ROI',
-                tooltip: 'Tabla acumulada de victorias, entradas en premios (ITM), balance neto en fichas y ROI por jugador.',
+                tooltip: 'Tabla acumulada de victorias, entradas en premios (ITM), balance neto y ROI por jugador.',
                 icon: BarChart3,
               },
               {
@@ -269,7 +270,7 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
               {!confirmFinish ? (
                 <Tooltip
                   title="Finalizar y guardar partida"
-                  content="Cierra el torneo, reparte premios en fichas y puntos de liga, y guarda el resultado en el historial."
+                  content="Cierra el torneo, reparte premios y puntos de liga, y guarda el resultado en el historial."
                 >
                   <button
                     type="button"
@@ -284,7 +285,7 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
               ) : (
                 <div className="flex flex-wrap items-center gap-2 bg-[#181C26] border border-emerald-500/40 rounded-xl px-3 py-1.5">
                   <span className="text-xs text-slate-200">
-                    Bote {formatFichas(rosterPrizePool)}
+                    Bolsa de premios: {formatChipValue(rosterPrizePool)}
                   </span>
                   {aliveCount > 1 && (
                     <Tooltip title="Elegir ganador (1.º puesto)" content="Si quedan varios jugadores vivos (pacto), selecciona quién queda 1.º.">
@@ -394,7 +395,7 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
                       {/* Rebuys */}
                       <div className="flex items-center gap-1.5 rounded-xl bg-[#181C26] border border-white/[0.06] px-2.5 py-1">
                         <span className="text-[11px] text-slate-400 mr-1">Rebuys</span>
-                        <Tooltip title="Quitar Rebuy" content={`Resta 1 recompra a ${p.name} y ajusta el bote.`}>
+                        <Tooltip title="Quitar Rebuy" content={`Resta 1 recompra a ${p.name} y ajusta la bolsa de premios.`}>
                           <button
                             type="button"
                             onClick={() =>
@@ -409,7 +410,7 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
                         <span className="font-mono-tabular text-xs font-bold text-white w-5 text-center">
                           {p.rebuys}
                         </span>
-                        <Tooltip title="Sumar Rebuy" content={`Registra +1 recompra para ${p.name} y suma su coste al bote.`}>
+                        <Tooltip title="Sumar Rebuy" content={`Registra +1 recompra para ${p.name} y suma su coste a la bolsa de premios.`}>
                           <button
                             type="button"
                             onClick={() => onUpdateActivePlayer(p.id, { rebuys: p.rebuys + 1 })}
@@ -558,14 +559,14 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
                             </span>
                           </div>
                           <div className="text-xs text-slate-400 mt-1">
-                            {game.entries} jugadores · Bote {formatFichas(game.prizePool)}
+                            {game.entries} jugadores · Bolsa de premios: {formatChipValue(game.prizePool)}
                             {winner && ` · Ganador: ${winner.name}`}
                           </div>
                         </button>
                       </Tooltip>
 
                       <div className="flex items-center gap-1">
-                        <Tooltip title={isExpanded ? 'Contraer' : 'Ver detalles'} content="Muestra u oculta el desglose de puestos y fichas ganadas.">
+                        <Tooltip title={isExpanded ? 'Contraer' : 'Ver detalles'} content="Muestra u oculta el desglose de puestos y premios.">
                           <button
                             type="button"
                             onClick={() => setExpandedGameId(isExpanded ? null : game.id)}
@@ -619,7 +620,7 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
                                   r.prize > 0 ? 'font-semibold text-emerald-400' : 'text-slate-500'
                                 }
                               >
-                                {formatFichas(r.prize)}
+                                {formatChipValue(r.prize)}
                               </span>
                             </div>
                           </div>
@@ -666,46 +667,46 @@ export const LeagueView: React.FC<LeagueViewProps> = ({
                         <span className="cursor-help border-b border-dotted border-slate-600">Victorias</span>
                       </Tooltip>
                     </th>
-                    <th className="py-2.5 px-3 font-medium text-right">
-                      <Tooltip title="ITM (In The Money)" content="Veces que el jugador terminó en puestos premiados con fichas.">
-                        <span className="cursor-help border-b border-dotted border-slate-600">ITM</span>
-                      </Tooltip>
-                    </th>
-                    <th className="py-2.5 px-3 font-medium text-right">
-                      <Tooltip title="Knockouts (KOs)" content="Total de rivales eliminados acumulados en el historial.">
-                        <span className="cursor-help border-b border-dotted border-slate-600">KOs</span>
-                      </Tooltip>
-                    </th>
-                    <th className="py-2.5 px-3 font-medium text-right">
-                      <Tooltip title="Balance neto en fichas" content="Diferencia total entre fichas ganadas en premios y fichas invertidas (entradas, rebuys y add-ons).">
-                        <span className="cursor-help border-b border-dotted border-slate-600">Balance</span>
-                      </Tooltip>
-                    </th>
-                    <th className="py-2.5 pl-3 font-medium text-right">
-                      <Tooltip title="ROI (Retorno de Inversión)" content="Porcentaje de rentabilidad sobre el total de fichas invertidas.">
-                        <span className="cursor-help border-b border-dotted border-slate-600">ROI</span>
-                      </Tooltip>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06] font-mono-tabular">
-                  {playerLifetimeStats.map((st) => (
-                    <tr key={st.playerId} className="hover:bg-white/[0.02]">
-                      <td className="py-3 pr-4 font-sans font-semibold text-white">
-                        {st.name}
-                      </td>
-                      <td className="py-3 px-3 text-right text-slate-300">{st.gamesPlayed}</td>
-                      <td className="py-3 px-3 text-right text-amber-300">{st.wins}</td>
-                      <td className="py-3 px-3 text-right text-slate-300">{st.itmCount}</td>
-                      <td className="py-3 px-3 text-right text-slate-300">{st.knockouts}</td>
-                      <td
-                        className={`py-3 px-3 text-right font-semibold ${
-                          st.netBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {st.netBalance >= 0 ? '+' : ''}
-                        {formatFichas(st.netBalance)}
-                      </td>
+                      <th className="py-2.5 px-3 font-medium text-right">
+                        <Tooltip title="ITM (In The Money)" content="Veces que el jugador terminó en puestos premiados.">
+                          <span className="cursor-help border-b border-dotted border-slate-600">ITM</span>
+                        </Tooltip>
+                      </th>
+                      <th className="py-2.5 px-3 font-medium text-right">
+                        <Tooltip title="Knockouts (KOs)" content="Total de rivales eliminados acumulados en el historial.">
+                          <span className="cursor-help border-b border-dotted border-slate-600">KOs</span>
+                        </Tooltip>
+                      </th>
+                      <th className="py-2.5 px-3 font-medium text-right">
+                        <Tooltip title="Balance neto" content="Diferencia total entre premios ganados e inversión (entradas, rebuys y add-ons).">
+                          <span className="cursor-help border-b border-dotted border-slate-600">Balance</span>
+                        </Tooltip>
+                      </th>
+                      <th className="py-2.5 pl-3 font-medium text-right">
+                        <Tooltip title="ROI (Retorno de Inversión)" content="Porcentaje de rentabilidad sobre el total invertido.">
+                          <span className="cursor-help border-b border-dotted border-slate-600">ROI</span>
+                        </Tooltip>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06] font-mono-tabular">
+                    {playerLifetimeStats.map((st) => (
+                      <tr key={st.playerId} className="hover:bg-white/[0.02]">
+                        <td className="py-3 pr-4 font-sans font-semibold text-white">
+                          {st.name}
+                        </td>
+                        <td className="py-3 px-3 text-right text-slate-300">{st.gamesPlayed}</td>
+                        <td className="py-3 px-3 text-right text-amber-300">{st.wins}</td>
+                        <td className="py-3 px-3 text-right text-slate-300">{st.itmCount}</td>
+                        <td className="py-3 px-3 text-right text-slate-300">{st.knockouts}</td>
+                        <td
+                          className={`py-3 px-3 text-right font-semibold ${
+                            st.netBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {st.netBalance >= 0 ? '+' : ''}
+                          {formatChipValue(st.netBalance)}
+                        </td>
                       <td className="py-3 pl-3 text-right text-slate-300">
                         {(st.roi * 100).toFixed(0)}%
                       </td>

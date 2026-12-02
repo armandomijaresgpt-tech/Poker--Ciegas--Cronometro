@@ -335,7 +335,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <ToggleRow
             label="Pantalla de bienvenida previa (Pre-Game Intro)"
-            description="Muestra un resumen de stack, entrada (fichas) y reparto de fichas antes de empezar el Nivel 1"
+            description="Muestra un resumen de stack, entrada y reparto de fichas antes de empezar el Nivel 1"
             checked={settings.preGameIntroEnabled}
             onChange={(val) => onUpdateSettings({ preGameIntroEnabled: val })}
             accentHex={palette.primaryHex}
@@ -343,12 +343,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           />
 
           <ToggleRow
-            label="Mostrar bote y premios en el reloj"
-            description="Muestra el Prize Pool y 1.º / 2.º / 3.º en vivo en el tablero principal y modo TV"
+            label="Mostrar bolsa de premios en el reloj"
+            description="Muestra la bolsa de premios y 1.º / 2.º / 3.º en vivo en el tablero principal y modo TV"
             checked={settings.showPayoutsOnClock}
             onChange={(val) => onUpdateSettings({ showPayoutsOnClock: val })}
             accentHex={palette.primaryHex}
-            tooltip="Muestra el total acumulado de fichas y el reparto por puestos en la barra lateral y en Modo TV."
+            tooltip="Muestra la bolsa de premios y el reparto por puestos en la barra lateral y en Modo TV."
           />
 
           <ToggleRow
@@ -442,41 +442,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                   >
                     {profile.label}
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-          </div>
-
-          <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="text-sm font-medium text-white">Duración de «Call the Clock»</div>
-              <div className="text-xs text-slate-400 mt-0.5">
-                Tiempo límite al pedir reloj sobre una jugada
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {[15, 30, 45, 60].map((sec) => (
-                <Tooltip
-                  key={sec}
-                  title={`Reloj de turno de ${sec} segundos`}
-                  content={`Define ${sec}s como duración del temporizador cuando un jugador pida «Call the Clock».`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ shotClockSeconds: sec })}
-                    className={`min-h-[38px] px-3 rounded-lg text-xs font-mono-tabular font-medium cursor-pointer ${
-                      settings.shotClockSeconds === sec
-                        ? 'text-white font-semibold'
-                        : 'bg-[#181C26] text-slate-300 border border-white/[0.06]'
-                    }`}
-                    style={
-                      settings.shotClockSeconds === sec
-                        ? { backgroundColor: palette.primaryHex }
-                        : undefined
-                    }
-                  >
-                    {sec}s
                   </button>
                 </Tooltip>
               ))}
@@ -619,6 +584,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         )}
+
+        <div className="pt-2 border-t border-white/[0.06]">
+          <ToggleRow
+            label="Reloj de turno «Call the Clock» (solo 1 mesa)"
+            description="Desactivado por defecto para no distraer cuando hay varias mesas conectadas al mismo televisor"
+            checked={settings.showCallClock}
+            onChange={(val) => onUpdateSettings({ showCallClock: val })}
+            accentHex={palette.primaryHex}
+            tooltip="Muestra un temporizador compacto de tiempo en la barra del reloj sin abrir ventanas emergentes."
+          />
+
+          {settings.showCallClock && (
+            <div className="pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium text-white">Duración de «Call the Clock»</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Segundos de cuenta atrás al pedir tiempo en una mesa
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {[15, 30, 45, 60].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onUpdateSettings({ shotClockSeconds: sec })}
+                    className={`min-h-[38px] px-3 rounded-lg text-xs font-mono-tabular font-medium cursor-pointer ${
+                      settings.shotClockSeconds === sec
+                        ? 'text-white font-semibold'
+                        : 'bg-[#181C26] text-slate-300 border border-white/[0.06]'
+                    }`}
+                    style={
+                      settings.shotClockSeconds === sec
+                        ? { backgroundColor: palette.primaryHex }
+                        : undefined
+                    }
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Section 3: Supabase Cloud Sync (Offline-first) */}

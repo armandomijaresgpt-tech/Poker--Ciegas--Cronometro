@@ -124,14 +124,14 @@ export default function App() {
       id: 'clock',
       label: 'Reloj',
       mobileLabel: 'Reloj',
-      tooltip: 'Cronómetro de torneo, ciegas en vivo, Call the Clock y control rápido de mesa.',
+      tooltip: 'Cronómetro de torneo, ciegas en vivo, acceso rápido a torneos y control de mesa.',
       icon: Timer,
     },
     {
       id: 'structure',
-      label: 'Estructura',
-      mobileLabel: 'Niveles',
-      tooltip: 'Configura niveles de ciegas, descansos, Quick Setup, entradas en fichas, premios y set de fichas.',
+      label: 'Torneos',
+      mobileLabel: 'Torneos',
+      tooltip: 'Torneos listos en 1 toque, estructura de ciegas, descansos, entradas, premios y set de fichas.',
       icon: ListOrdered,
     },
     {
@@ -313,6 +313,10 @@ export default function App() {
             tournamentTitle={clock.tournamentTitle}
             onUpdateTitle={clock.setTournamentTitle}
             activePreset={clock.activePreset}
+            savedTournaments={clock.savedTournaments}
+            activeSavedTournamentId={clock.activeSavedTournamentId}
+            onLaunchSavedTournament={clock.launchSavedTournament}
+            onOpenTournamentsTab={() => setActiveTab('structure')}
             levels={clock.levels}
             currentLevelIndex={clock.currentLevelIndex}
             currentLevel={clock.currentLevel}
@@ -374,15 +378,29 @@ export default function App() {
             tournamentTitle={clock.tournamentTitle}
             presets={clock.presets}
             activePreset={clock.activePreset}
+            savedTournaments={clock.savedTournaments}
+            activeSavedTournamentId={clock.activeSavedTournamentId}
+            activeSavedTournament={clock.activeSavedTournament}
+            hasUnsavedTournamentChanges={clock.hasUnsavedTournamentChanges}
             currentLevelIndex={clock.currentLevelIndex}
             anteMode={clock.settings.anteMode}
             moneyConfig={clock.moneyConfig}
+            prizePool={clock.prizePool}
+            calculatedPrizePool={clock.calculatedPrizePool}
+            payoutBreakdown={clock.payoutBreakdown}
             chips={clock.chips}
             startingStack={clock.tableStats.startingStack}
             themeColor={clock.settings.themeColor}
             onSelectPreset={clock.selectPreset}
             onToggleFavorite={clock.toggleFavoritePreset}
             onApplyQuickSetup={clock.applyQuickSetup}
+            onSaveCurrentAsTournament={clock.saveCurrentAsTournament}
+            onUpdateActiveSavedTournament={clock.updateActiveSavedTournament}
+            onLaunchSavedTournament={clock.launchSavedTournament}
+            onDuplicateSavedTournament={clock.duplicateSavedTournament}
+            onUpdateSavedTournamentMeta={clock.updateSavedTournamentMeta}
+            onToggleFavoriteSavedTournament={clock.toggleFavoriteSavedTournament}
+            onDeleteSavedTournament={clock.deleteSavedTournament}
             onChangeAnteMode={(mode) => clock.updateSettings({ anteMode: mode })}
             onUpdateLevel={clock.updateLevelInActivePreset}
             onAddLevel={clock.addLevelToActivePreset}

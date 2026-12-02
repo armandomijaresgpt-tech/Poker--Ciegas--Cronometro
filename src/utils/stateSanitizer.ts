@@ -15,9 +15,11 @@ import {
   CompletedGame,
   GameResultRecord,
   LeagueSeason,
+  PayoutMode,
   PersistedPokerState,
   PlayerProfile,
   PokerSettings,
+  SavedTournament,
   SoundProfile,
   StructurePreset,
   TableStats,
@@ -234,6 +236,10 @@ function sanitizeSettings(raw: unknown): PokerSettings {
       typeof raw.preGameIntroEnabled === 'boolean'
         ? raw.preGameIntroEnabled
         : DEFAULT_SETTINGS.preGameIntroEnabled,
+    showCallClock:
+      typeof raw.showCallClock === 'boolean'
+        ? raw.showCallClock
+        : DEFAULT_SETTINGS.showCallClock,
     shotClockSeconds: safeInt(raw.shotClockSeconds, DEFAULT_SETTINGS.shotClockSeconds, 5, 120),
     themeColor,
     clockDisplayMode,
@@ -264,12 +270,26 @@ function sanitizeTableStats(raw: unknown): TableStats {
 }
 
 function sanitizeMoneyConfig(raw: unknown): TournamentMoneyConfig {
-  if (!isPlainRecord(raw)) return { ...DEFAULT_MONEY_CONFIG };
+  if (!isPlainRecord(raw)) {
+    return {
+      ...DEFAULT_MONEY_CONFIG,
+      payoutPercentages: [...DEFAULT_MONEY_CONFIG.payoutPercentages],
+      manualPayouts: [...DEFAULT_MONEY_CONFIG.manualPayouts],
+    };
+  }
   const pcts = Array.isArray(raw.payoutPercentages)
     ? raw.payoutPercentages
         .slice(0, 8)
         .map((n) => safeInt(n, 0, 0, 100))
     : [...DEFAULT_MONEY_CONFIG.payoutPercentages];
+
+  const manualPayouts = Array.isArray(raw.manualPayouts)
+    ? raw.manualPayouts
+        .slice(0, 8)
+        .map((n) => safeInt(n, 0, 0, 1_000_000_000))
+    : [...DEFAULT_MONEY_CONFIG.manualPayouts];
+
+  const payoutMode: PayoutMode = raw.payoutMode === 'manual' ? 'manual' : 'percentage';
 
   return {
     currency: 'fichas',
@@ -280,8 +300,45 @@ function sanitizeMoneyConfig(raw: unknown): TournamentMoneyConfig {
     addOnStack: safeInt(raw.addOnStack, DEFAULT_MONEY_CONFIG.addOnStack, 0, 100_000_000),
     tableFee: safeInt(raw.tableFee, DEFAULT_MONEY_CONFIG.tableFee, 0, 100_000_000),
     rebuyMaxLevel: safeInt(raw.rebuyMaxLevel, DEFAULT_MONEY_CONFIG.rebuyMaxLevel, 0, 100),
+    payoutMode,
     payoutPercentages: pcts.length > 0 ? pcts : [...DEFAULT_MONEY_CONFIG.payoutPercentages],
+    manualPayouts:
+      manualPayouts.length > 0 ? manualPayouts : [...DEFAULT_MONEY_CONFIG.manualPayouts],
   };
+}
+
+function sanitizeSavedTournaments(raw: unknown): SavedTournament[] {
+  if (!Array.isArray(raw)) return [];
+  const clean: SavedTournament[] = [];
+  for (let i = 0; i < Math.min(raw.length, 50); i++) {
+    const item = raw[i];
+    if (!isPlainRecord(item) || !Array.isArray(item.levels)) continue;
+    const levels = item.levels
+      .slice(0, 100)
+      .map((lvl, idx) => sanitizeLevel(lvl, idx))
+      .filter((lvl): lvl is BlindLevel => lvl !== null);
+    if (levels.length === 0) continue;
+
+    const anteMode: AnteMode =
+      typeof item.anteMode === 'string' && VALID_ANTE_MODES.has(item.anteMode as AnteMode)
+        ? (item.anteMode as AnteMode)
+        : DEFAULT_SETTINGS.anteMode;
+
+    clean.push({
+      id: safeString(item.id, `st-${i}`, 80),
+      name: safeString(item.name, `Torneo ${i + 1}`, 120),
+      scheduleNote: typeof item.scheduleNote === 'string' ? item.scheduleNote.trim().slice(0, 80) : '',
+      presetName: safeString(item.presetName, 'Personalizado', 80),
+      levels,
+      anteMode,
+      startingStack: safeInt(item.startingStack, DEFAULT_TABLE_STATS.startingStack, 100, 100_000_000),
+      moneyConfig: sanitizeMoneyConfig(item.moneyConfig),
+      leagueId: typeof item.leagueId === 'string' ? item.leagueId.slice(0, 80) : null,
+      isFavorite: Boolean(item.isFavorite),
+      updatedAt: safeString(item.updatedAt, new Date().toISOString(), 40),
+    });
+  }
+  return clean;
 }
 
 function sanitizeChips(raw: unknown): ChipDefinition[] {
@@ -435,10 +492,19 @@ export function sanitizePersistedState(raw: unknown): PersistedPokerState | null
         ? raw.activeLeagueId
         : leagues[0].id;
 
+  const savedTournaments = sanitizeSavedTournaments(raw.savedTournaments);
+  const activeSavedTournamentId =
+    typeof raw.activeSavedTournamentId === 'string' &&
+    savedTournaments.some((t) => t.id === raw.activeSavedTournamentId)
+      ? raw.activeSavedTournamentId
+      : null;
+
   return {
     tournamentTitle: safeString(raw.tournamentTitle, 'Póker entre Amigos', 120),
     presets,
     activePresetId: activePreset.id,
+    savedTournaments,
+    activeSavedTournamentId,
     currentLevelIndex: safeLevelIndex,
     secondsRemaining,
     totalElapsedSeconds,

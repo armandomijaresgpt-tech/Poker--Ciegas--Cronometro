@@ -4,6 +4,8 @@ export type AnteMode = 'none' | 'per_player' | 'big_blind';
 
 export type ThemeColorId = 'crimson' | 'blue' | 'emerald' | 'amber' | 'purple' | 'slate';
 
+export type PayoutMode = 'percentage' | 'manual';
+
 export interface BlindLevel {
   id: string;
   type: LevelType;
@@ -40,7 +42,23 @@ export interface TournamentMoneyConfig {
   addOnStack: number;
   tableFee: number;
   rebuyMaxLevel: number; // 0 = no rebuys allowed, N = allowed until end of play level N
+  payoutMode: PayoutMode;
   payoutPercentages: number[]; // e.g. [50, 30, 20]
+  manualPayouts: number[]; // fixed amounts per place when payoutMode === 'manual'
+}
+
+export interface SavedTournament {
+  id: string;
+  name: string;
+  scheduleNote: string;
+  presetName: string;
+  levels: BlindLevel[];
+  anteMode: AnteMode;
+  startingStack: number;
+  moneyConfig: TournamentMoneyConfig;
+  leagueId: string | null;
+  isFavorite?: boolean;
+  updatedAt: string;
 }
 
 export interface ActivePlayerEntry {
@@ -123,6 +141,7 @@ export interface PokerSettings {
   showHandRankings: boolean;
   showPayoutsOnClock: boolean;
   preGameIntroEnabled: boolean;
+  showCallClock: boolean;
   shotClockSeconds: number;
   themeColor: ThemeColorId;
   clockDisplayMode: ClockDisplayMode;
@@ -148,6 +167,8 @@ export interface PersistedPokerState {
   tournamentTitle: string;
   presets: StructurePreset[];
   activePresetId: string;
+  savedTournaments?: SavedTournament[];
+  activeSavedTournamentId?: string | null;
   currentLevelIndex: number;
   secondsRemaining: number;
   totalElapsedSeconds: number;

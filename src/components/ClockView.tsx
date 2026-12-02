@@ -26,11 +26,12 @@ import {
   BlindLevel,
   ChipDefinition,
   PokerSettings,
+  SavedTournament,
   StructurePreset,
   TableStats,
   TournamentMoneyConfig,
 } from '../types/poker';
-import { formatChipValue, formatFichas, formatTime } from '../hooks/usePokerClock';
+import { formatChipValue, formatTime } from '../hooks/usePokerClock';
 import {
   calculateChipDistribution,
   HAND_RANKINGS,
@@ -43,6 +44,10 @@ interface ClockViewProps {
   tournamentTitle: string;
   onUpdateTitle: (title: string) => void;
   activePreset: StructurePreset;
+  savedTournaments: SavedTournament[];
+  activeSavedTournamentId: string | null;
+  onLaunchSavedTournament: (id: string) => void;
+  onOpenTournamentsTab: () => void;
   levels: BlindLevel[];
   currentLevelIndex: number;
   currentLevel: BlindLevel;
@@ -61,7 +66,7 @@ interface ClockViewProps {
   moneyConfig: TournamentMoneyConfig;
   chips: ChipDefinition[];
   prizePool: number;
-  payoutBreakdown: { place: number; percentage: number; amount: number }[];
+  payoutBreakdown: { place: number; percentage: number | null; amount: number }[];
   averageStack: number;
   averageBigBlinds: number | null;
   lastAlertBanner: string | null;
@@ -95,6 +100,10 @@ export const ClockView: React.FC<ClockViewProps> = ({
   tournamentTitle,
   onUpdateTitle,
   activePreset,
+  savedTournaments,
+  activeSavedTournamentId,
+  onLaunchSavedTournament,
+  onOpenTournamentsTab,
   levels,
   currentLevelIndex,
   currentLevel,
@@ -143,9 +152,19 @@ export const ClockView: React.FC<ClockViewProps> = ({
   tutorialActive = false,
 }) => {
   const [confirmResetTourney, setConfirmResetTourney] = useState(false);
+  const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [showHandsModal, setShowHandsModal] = useState(false);
   const [introDismissed, setIntroDismissed] = useState(false);
+
+  const handleSelectSavedTournament = (id: string) => {
+    if (isRunning || totalElapsedSeconds > 0) {
+      setPendingSwitchId(id);
+      return;
+    }
+    onLaunchSavedTournament(id);
+    setPendingSwitchId(null);
+  };
 
   const palette = THEME_PALETTES[settings.themeColor];
   const isBreak = currentLevel.type === 'break';
@@ -223,13 +242,13 @@ export const ClockView: React.FC<ClockViewProps> = ({
           </Tooltip>
           <Tooltip
             title="Entrada inicial"
-            content="Valor en fichas virtuales que aporta cada jugador al sentarse."
+            content="Cantidad aportada por cada jugador al inscribirse en el torneo."
             className="w-full"
           >
             <div className="w-full rounded-xl bg-[#181C26] border border-white/[0.06] p-3.5">
               <div className="text-xs text-slate-400">Entrada</div>
               <div className="text-lg font-bold font-mono-tabular text-white mt-0.5">
-                {formatFichas(moneyConfig.buyIn)}
+                {formatChipValue(moneyConfig.buyIn)}
               </div>
             </div>
           </Tooltip>
@@ -394,16 +413,18 @@ export const ClockView: React.FC<ClockViewProps> = ({
                   <RotateCcw className="w-4 h-4" />
                 </button>
               </Tooltip>
-              <Tooltip title="Call the Clock" content="Inicia un reloj de decisión rápido para apremiar una jugada." placement="bottom">
-                <button
-                  type="button"
-                  onClick={onStartShotClock}
-                  className="min-h-[42px] px-3 flex items-center gap-1.5 rounded-xl bg-black/45 hover:bg-black/65 text-xs font-semibold text-white cursor-pointer"
-                >
-                  <AlarmClock className="w-4 h-4" />
-                  <span>Clock</span>
-                </button>
-              </Tooltip>
+              {settings.showCallClock && !isFullscreen && (
+                <Tooltip title="Call the Clock" content="Inicia un reloj de decisión rápido para apremiar una jugada." placement="bottom">
+                  <button
+                    type="button"
+                    onClick={onStartShotClock}
+                    className="min-h-[42px] px-3 flex items-center gap-1.5 rounded-xl bg-black/45 hover:bg-black/65 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <AlarmClock className="w-4 h-4" />
+                    <span>Clock</span>
+                  </button>
+                </Tooltip>
+              )}
             </div>
 
             <div className="pointer-events-auto flex items-center gap-1.5">
@@ -459,9 +480,9 @@ export const ClockView: React.FC<ClockViewProps> = ({
           )}
         </div>
 
-        {/* Shot Clock Modal in Minimal Mode */}
-        {shotClockActive && (
-          <ShotClockOverlay
+        {/* Compact non-blocking bar when Call Clock enabled and non-TV */}
+        {settings.showCallClock && !isFullscreen && shotClockActive && (
+          <InlineShotClockBar
             remaining={shotClockRemaining}
             total={settings.shotClockSeconds}
             onRestart={onStartShotClock}
@@ -548,21 +569,23 @@ export const ClockView: React.FC<ClockViewProps> = ({
         </div>
 
         <div data-tour="call-clock" className="flex items-center gap-1.5 shrink-0">
-          <Tooltip
-            title="Call the Clock"
-            content="Activa una cuenta atrás de decisión (15–60s) con alarma propia cuando un jugador tarda en actuar."
-            placement="bottom"
-          >
-            <button
-              type="button"
-              onClick={onStartShotClock}
-              className="min-h-[42px] px-3 flex items-center gap-1.5 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
-              title="Activar reloj de decisión (Call the Clock)"
+          {settings.showCallClock && !fullscreenMode && (
+            <Tooltip
+              title="Call the Clock (1 mesa)"
+              content="Inicia una cuenta atrás compacta para agilizar una decisión sin cubrir el reloj principal."
+              placement="bottom"
             >
-              <AlarmClock className="w-4 h-4" />
-              <span className="hidden sm:inline">Call Clock</span>
-            </button>
-          </Tooltip>
+              <button
+                type="button"
+                onClick={onStartShotClock}
+                className="min-h-[42px] px-3 flex items-center gap-1.5 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
+                title="Activar reloj de decisión (Call the Clock)"
+              >
+                <AlarmClock className="w-4 h-4" />
+                <span className="hidden sm:inline">Clock</span>
+              </button>
+            </Tooltip>
+          )}
 
           <Tooltip
             title="Vista Mesa Minimalista"
@@ -619,6 +642,18 @@ export const ClockView: React.FC<ClockViewProps> = ({
           </Tooltip>
         </div>
       </div>
+
+      {/* Compact inline Call Clock bar (only when enabled in settings & non-TV) */}
+      {settings.showCallClock && !fullscreenMode && shotClockActive && (
+        <div className="mt-3">
+          <InlineShotClockBar
+            remaining={shotClockRemaining}
+            total={settings.shotClockSeconds}
+            onRestart={onStartShotClock}
+            onClose={onStopShotClock}
+          />
+        </div>
+      )}
 
       {/* Live audio event feedback toast */}
       {lastAlertBanner && (
@@ -921,12 +956,12 @@ export const ClockView: React.FC<ClockViewProps> = ({
           {settings.showPayoutsOnClock && (
             <div className="text-sm font-mono-tabular text-slate-200 flex flex-wrap items-center gap-4">
               <span>
-                Bote:{' '}
-                <strong className="text-emerald-400">{formatFichas(prizePool)}</strong>
+                Bolsa de premios:{' '}
+                <strong className="text-emerald-400">{formatChipValue(prizePool)}</strong>
               </span>
               {payoutBreakdown.map((p) => (
                 <span key={p.place}>
-                  {p.place}.º <strong>{formatFichas(p.amount)}</strong>
+                  {p.place}.º <strong>{formatChipValue(p.amount)}</strong>
                 </span>
               ))}
             </div>
@@ -940,20 +975,80 @@ export const ClockView: React.FC<ClockViewProps> = ({
     return (
       <div className="fixed inset-0 z-50 bg-[#0A0C10] overflow-y-auto">
         {renderMainClockPanel(true)}
-        {shotClockActive && (
-          <ShotClockOverlay
-            remaining={shotClockRemaining}
-            total={settings.shotClockSeconds}
-            onRestart={onStartShotClock}
-            onClose={onStopShotClock}
-          />
-        )}
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
+      {/* 1-Tap Ready Tournaments Launcher Bar */}
+      <div className="rounded-2xl bg-[#12151C] border border-white/[0.08] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="text-xs font-semibold text-slate-300 whitespace-nowrap">
+            Torneos listos:
+          </span>
+          {savedTournaments.length === 0 ? (
+            <span className="text-xs text-slate-400">
+              Guarda tus torneos habituales para iniciarlos aquí en 1 toque.
+            </span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {savedTournaments.map((t) => {
+                const isSelected = t.id === activeSavedTournamentId;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleSelectSavedTournament(t.id)}
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'text-white font-semibold'
+                        : 'bg-[#181C26] hover:bg-[#222735] text-slate-200 border border-white/[0.08]'
+                    }`}
+                    style={isSelected ? { backgroundColor: palette.primaryHex } : undefined}
+                  >
+                    {t.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {pendingSwitchId ? (
+            <div className="flex items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-500/35 px-2.5 py-1 text-xs">
+              <span className="text-amber-200">¿Cambiar torneo y reiniciar reloj?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onLaunchSavedTournament(pendingSwitchId);
+                  setPendingSwitchId(null);
+                }}
+                className="font-semibold text-white bg-rose-600 hover:bg-rose-500 px-2 py-1 rounded-lg cursor-pointer"
+              >
+                Sí
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingSwitchId(null)}
+                className="text-slate-300 hover:text-white px-1.5 py-1 cursor-pointer"
+              >
+                No
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenTournamentsTab}
+              className="min-h-[34px] px-3 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] text-xs font-medium text-slate-300 hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              {savedTournaments.length === 0 ? '+ Configurar torneos' : 'Gestionar torneos'}
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Main Focal Zone */}
         <div className="lg:col-span-8 flex flex-col gap-5">
@@ -985,18 +1080,22 @@ export const ClockView: React.FC<ClockViewProps> = ({
         <aside data-tour="clock-sidebar" className="lg:col-span-4 flex flex-col gap-5">
           {settings.showPayoutsOnClock && (
             <Tooltip
-              title="Bote y reparto de premios"
-              content="Calculado en vivo según entradas, rebuys y add-ons en fichas. Puedes editar los porcentajes en la pestaña Estructura."
+              title="Bolsa de premios y reparto"
+              content={
+                moneyConfig.payoutMode === 'manual'
+                  ? 'Importes fijos configurados manualmente en Torneos -> Entradas y Premios.'
+                  : 'Calculado automáticamente según entradas, rebuys y add-ons. Puedes cambiar porcentajes o pasar a manual en Torneos.'
+              }
               className="w-full block"
             >
               <div className="w-full rounded-2xl bg-[#12151C] border border-white/[0.08] p-5 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                    <Trophy className="w-4 h-4 text-amber-400" />
-                    <span>Bote y premios</span>
+                    <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Bolsa de premios</span>
                   </div>
                   <span className="text-lg font-bold font-mono-tabular text-emerald-400">
-                    {formatFichas(prizePool)}
+                    {formatChipValue(prizePool)}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
@@ -1005,13 +1104,19 @@ export const ClockView: React.FC<ClockViewProps> = ({
                       key={p.place}
                       className="rounded-xl bg-[#181C26] border border-white/[0.06] py-2 px-1"
                     >
-                      <div className="text-[11px] text-slate-400">{p.place}.º ({p.percentage}%)</div>
-                      <div className="text-sm font-bold font-mono-tabular text-white">
+                      <div className="text-[11px] text-slate-400">
+                        {p.percentage !== null ? `${p.place}.º (${p.percentage}%)` : `${p.place}.º puesto`}
+                      </div>
+                      <div className="text-sm font-bold font-mono-tabular text-white mt-0.5">
                         {formatChipValue(p.amount)}
                       </div>
-                      <div className="text-[10px] text-slate-500">fichas</div>
                     </div>
                   ))}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {moneyConfig.payoutMode === 'manual'
+                    ? 'Premios fijos introducidos manualmente'
+                    : 'Cálculo automático según entradas y recompras'}
                 </div>
               </div>
             </Tooltip>
@@ -1100,7 +1205,7 @@ export const ClockView: React.FC<ClockViewProps> = ({
               )}
             </div>
 
-            <div className="mt-3 space-y-1 max-h-[300px] overflow-y-auto pr-1">
+            <div className="mt-3 space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
               {levels.map((lvl, idx) => {
                 const isCurrent = idx === currentLevelIndex;
                 const isPast = idx < currentLevelIndex;
@@ -1120,11 +1225,13 @@ export const ClockView: React.FC<ClockViewProps> = ({
                       type="button"
                       onClick={() => onJumpToLevel(idx)}
                       className={`w-full min-h-[42px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left text-sm transition-colors cursor-pointer ${
-                        isCurrent
-                          ? 'text-white border'
-                          : isPast
-                            ? 'text-slate-500 hover:bg-white/[0.04] hover:text-slate-300'
-                            : 'text-slate-200 hover:bg-white/[0.04]'
+                        lvl.type === 'break' && !isCurrent
+                          ? 'bg-amber-500/[0.08] border border-amber-500/30 text-amber-200 hover:bg-amber-500/[0.14]'
+                          : isCurrent
+                            ? 'text-white border'
+                            : isPast
+                              ? 'text-slate-500 hover:bg-white/[0.04] hover:text-slate-300'
+                              : 'text-slate-200 hover:bg-white/[0.04]'
                       }`}
                       style={
                         isCurrent
@@ -1136,11 +1243,15 @@ export const ClockView: React.FC<ClockViewProps> = ({
                       }
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="font-mono-tabular text-xs w-7 text-slate-400 shrink-0">
-                          {lvl.type === 'break' ? 'DES' : `N${playIdx}`}
-                        </span>
                         {lvl.type === 'break' ? (
-                          <span className="text-amber-300 font-medium truncate">
+                          <Coffee className="w-4 h-4 text-amber-300 shrink-0" />
+                        ) : (
+                          <span className="font-mono-tabular text-xs w-7 text-slate-400 shrink-0">
+                            N{playIdx}
+                          </span>
+                        )}
+                        {lvl.type === 'break' ? (
+                          <span className="text-amber-300 font-semibold truncate">
                             {lvl.label || 'Descanso'}
                           </span>
                         ) : (
@@ -1154,7 +1265,9 @@ export const ClockView: React.FC<ClockViewProps> = ({
                         {lvl.type === 'level' && anteActive && lvl.ante > 0 && (
                           <span>A {formatChipValue(lvl.ante)}</span>
                         )}
-                        <span>{lvl.durationMinutes}m</span>
+                        <span className={lvl.type === 'break' ? 'text-amber-200 font-semibold' : ''}>
+                          {lvl.durationMinutes}m
+                        </span>
                       </div>
                     </button>
                   </Tooltip>
@@ -1164,16 +1277,6 @@ export const ClockView: React.FC<ClockViewProps> = ({
           </div>
         </aside>
       </div>
-
-      {/* Shot Clock Overlay */}
-      {shotClockActive && (
-        <ShotClockOverlay
-          remaining={shotClockRemaining}
-          total={settings.shotClockSeconds}
-          onRestart={onStartShotClock}
-          onClose={onStopShotClock}
-        />
-      )}
 
       {/* Hand Rankings Quick Modal */}
       {showHandsModal && (
@@ -1218,14 +1321,14 @@ export const ClockView: React.FC<ClockViewProps> = ({
   );
 };
 
-interface ShotClockOverlayProps {
+interface InlineShotClockBarProps {
   remaining: number;
   total: number;
   onRestart: () => void;
   onClose: () => void;
 }
 
-const ShotClockOverlay: React.FC<ShotClockOverlayProps> = ({
+const InlineShotClockBar: React.FC<InlineShotClockBarProps> = ({
   remaining,
   total,
   onRestart,
@@ -1233,54 +1336,43 @@ const ShotClockOverlay: React.FC<ShotClockOverlayProps> = ({
 }) => {
   const ratio = Math.max(0, Math.min(1, remaining / Math.max(1, total)));
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="w-full max-w-md rounded-3xl bg-[#12151C] border border-amber-500/40 p-6 sm:p-8 text-center space-y-6 shadow-2xl">
-        <div className="flex items-center justify-center gap-2 text-amber-300 font-semibold text-sm">
-          <AlarmClock className="w-5 h-5" />
-          <span>¡Tiempo! (Call the Clock)</span>
-        </div>
-
-        <div
-          className={`font-mono-tabular font-bold text-7xl sm:text-8xl leading-none ${
-            remaining <= 5 ? 'text-rose-500' : 'text-white'
+    <div className="rounded-xl bg-[#181C26] border border-amber-500/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5">
+        <AlarmClock className="w-4 h-4 text-amber-300 shrink-0" />
+        <span className="text-xs font-medium text-slate-300">Reloj de turno:</span>
+        <span
+          className={`font-mono-tabular font-bold text-lg ${
+            remaining <= 5 ? 'text-rose-400' : 'text-white'
           }`}
         >
           {remaining}s
-        </div>
+        </span>
+      </div>
 
-        <div className="h-3 w-full rounded-full bg-white/[0.08] overflow-hidden">
-          <div
-            className={`h-full transition-all duration-300 ${
-              remaining <= 5 ? 'bg-rose-500' : 'bg-amber-400'
-            }`}
-            style={{ width: `${ratio * 100}%` }}
-          />
-        </div>
+      <div className="flex-1 min-w-[100px] h-2 rounded-full bg-white/[0.08] overflow-hidden">
+        <div
+          className={`h-full transition-all duration-300 ${
+            remaining <= 5 ? 'bg-rose-500' : 'bg-amber-400'
+          }`}
+          style={{ width: `${ratio * 100}%` }}
+        />
+      </div>
 
-        <div className="flex items-center justify-center gap-3">
-          <Tooltip title="Reiniciar reloj de turno" content="Vuelve a empezar la cuenta atrás completa para la jugada.">
-            <button
-              type="button"
-              onClick={onRestart}
-              className="min-h-[48px] px-5 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/10 text-sm font-semibold text-white cursor-pointer"
-            >
-              Reiniciar ({total}s)
-            </button>
-          </Tooltip>
-          <Tooltip title="Cerrar Call the Clock" content="Detiene la cuenta regresiva y regresa al reloj del torneo.">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[48px] px-6 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white cursor-pointer"
-            >
-              Cerrar
-            </button>
-          </Tooltip>
-        </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onRestart}
+          className="min-h-[34px] px-3 rounded-lg bg-[#0A0C10] hover:bg-white/[0.06] text-xs font-medium text-white cursor-pointer"
+        >
+          Reiniciar
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[34px] px-3 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white cursor-pointer"
+        >
+          Cerrar
+        </button>
       </div>
     </div>
   );
@@ -1358,7 +1450,7 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
             <div className="text-base font-bold text-white">{tableStats.totalRebuys}</div>
           </div>
         </Tooltip>
-        <Tooltip title="Add-ons" content="Total de recargas finales de fichas añadidas al bote." className="w-full">
+        <Tooltip title="Add-ons" content="Total de recargas finales añadidas a la bolsa de premios." className="w-full">
           <div className="w-full rounded-xl bg-[#181C26] border border-white/[0.06] py-2 px-3">
             <div className="text-[11px] font-sans text-slate-400">Add-ons</div>
             <div className="text-base font-bold text-white">{tableStats.totalAddOns}</div>
@@ -1374,7 +1466,7 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
 
       {/* Quick +Player / +Rebuy / +Add-on / -Player buttons */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <Tooltip title="Añadir jugador" content="Suma +1 jugador activo y +1 entrada inicial al bote total." className="w-full">
+        <Tooltip title="Añadir jugador" content="Suma +1 jugador activo y +1 entrada inicial a la bolsa de premios." className="w-full">
           <button
             type="button"
             onClick={onQuickAddPlayer}
@@ -1385,7 +1477,7 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
           </button>
         </Tooltip>
 
-        <Tooltip title="Registrar Rebuy" content="Suma +1 recompra al bote y añade sus fichas al stack promedio." className="w-full">
+        <Tooltip title="Registrar Rebuy" content="Suma +1 recompra a la bolsa de premios y añade sus fichas al stack promedio." className="w-full">
           <button
             type="button"
             onClick={onQuickAddRebuy}
@@ -1396,7 +1488,7 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
           </button>
         </Tooltip>
 
-        <Tooltip title="Registrar Add-on" content="Suma +1 add-on al bote y añade sus fichas al promedio de la mesa." className="w-full">
+        <Tooltip title="Registrar Add-on" content="Suma +1 add-on a la bolsa de premios y añade sus fichas al promedio de la mesa." className="w-full">
           <button
             type="button"
             onClick={onQuickAddAddOn}
@@ -1422,7 +1514,7 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
 
       {/* Manual fine adjusters */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1">
-        <span>Stack inicial: {formatFichas(tableStats.startingStack)}</span>
+        <span>Stack inicial: {formatChipValue(tableStats.startingStack)}</span>
         <div className="flex flex-wrap items-center gap-2">
           <Tooltip title="Restar entrada" content="Reduce en 1 el total de entradas registradas.">
             <button
