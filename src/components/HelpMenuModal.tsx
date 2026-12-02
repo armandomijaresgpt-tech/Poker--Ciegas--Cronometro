@@ -42,8 +42,12 @@ export const HelpMenuModal: React.FC<HelpMenuModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 pb-2.5 sm:pb-3 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2">
-            <GraduationCap className="w-5 h-5" style={{ color: accentHex }} />
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/logo.png"
+              alt="Logo Bunker Tenerife"
+              className="w-6 h-6 rounded-full object-contain shrink-0"
+            />
             <h2 id="help-modal-title" className="text-base sm:text-lg font-bold text-white">
               Guía, Tutorial y Tooltips
             </h2>

@@ -14,6 +14,7 @@ import { THEME_PALETTES } from './data/presets';
 import { formatChipValue, formatTime, usePokerClock } from './hooks/usePokerClock';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useWakeLock } from './hooks/useWakeLock';
+import { useSupabaseSync } from './hooks/useSupabaseSync';
 import { ClockView } from './components/ClockView';
 import { StructureView } from './components/StructureView';
 import { LeagueView } from './components/LeagueView';
@@ -33,6 +34,13 @@ export default function App() {
 
   const clock = usePokerClock();
   const palette = THEME_PALETTES[clock.settings.themeColor];
+
+  const cloudSync = useSupabaseSync({
+    isOnline,
+    clubRevision: clock.clubRevision,
+    getPersistedSnapshot: clock.getPersistedSnapshot,
+    applyPersistedState: clock.applyPersistedState,
+  });
 
   useWakeLock(clock.isRunning && clock.settings.keepScreenAwake);
 
@@ -173,9 +181,14 @@ export default function App() {
                 e.preventDefault();
                 setActiveTab('clock');
               }}
-              className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+              className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
             >
-              MesaPoker
+              <img
+                src="/logo.png"
+                alt="Logo Bunker Tenerife"
+                className="w-9 h-9 rounded-full object-contain shrink-0"
+              />
+              <span>MesaPoker</span>
             </a>
           </Tooltip>
 
@@ -249,9 +262,16 @@ export default function App() {
 
         {/* Mobile Top Bar (Compact 52px) */}
         <header className="flex md:hidden items-center justify-between px-4 h-[52px] border-b border-white/[0.08] bg-[#0A0C10]/90 backdrop-blur-md sticky top-0 z-30">
-          <span className="text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-            MesaPoker
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <img
+              src="/logo.png"
+              alt="Logo Bunker Tenerife"
+              className="w-7 h-7 rounded-full object-contain shrink-0"
+            />
+            <span className="text-base font-bold tracking-tight text-white whitespace-nowrap">
+              MesaPoker
+            </span>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="header" />
@@ -418,6 +438,7 @@ export default function App() {
             settings={clock.settings}
             tableStats={clock.tableStats}
             isOnline={isOnline}
+            cloudSync={cloudSync}
             onUpdateSettings={clock.updateSettings}
             onUpdateTableStats={clock.updateTableStats}
             onTestSound={clock.testSound}

@@ -27,11 +27,16 @@ import { THEME_PALETTES } from '../data/presets';
 import { PWAInstallButton } from './PWAInstallButton';
 import { NumericInput } from './NumericInput';
 import { Tooltip, useTooltipContext } from './Tooltip';
+import { SupabaseSyncCard } from './SupabaseSyncCard';
+import type { useSupabaseSync } from '../hooks/useSupabaseSync';
+
+type CloudSyncApi = ReturnType<typeof useSupabaseSync>;
 
 interface SettingsViewProps {
   settings: PokerSettings;
   tableStats: TableStats;
   isOnline: boolean;
+  cloudSync: CloudSyncApi;
   onUpdateSettings: (patch: Partial<PokerSettings>) => void;
   onUpdateTableStats: (patch: Partial<TableStats>) => void;
   onTestSound: (event: SoundEvent) => void;
@@ -96,6 +101,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   tableStats,
   isOnline,
+  cloudSync,
   onUpdateSettings,
   onUpdateTableStats,
   onTestSound,
@@ -140,13 +146,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     a.href = url;
     a.download = `mesapoker-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setBackupMessage('Copia de seguridad descargada.');
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+    if (file.size > MAX_BACKUP_BYTES) {
+      setBackupMessage('El archivo supera el límite de 2 MB.');
+      e.target.value = '';
+      return;
+    }
     try {
       const text = await file.text();
       const ok = onImportBackup(text);
@@ -609,7 +621,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </section>
 
-      {/* Section 3: Offline, Backup & Reset */}
+      {/* Section 3: Supabase Cloud Sync (Offline-first) */}
+      <SupabaseSyncCard
+        accentHex={palette.primaryHex}
+        isOnline={isOnline}
+        isConfigured={cloudSync.isConfigured}
+        user={cloudSync.user}
+        authLoading={cloudSync.authLoading}
+        authSubmitting={cloudSync.authSubmitting}
+        authError={cloudSync.authError}
+        authInfo={cloudSync.authInfo}
+        syncStatus={cloudSync.syncStatus}
+        syncError={cloudSync.syncError}
+        lastSyncedAt={cloudSync.lastSyncedAt}
+        hasPendingSync={cloudSync.hasPendingSync}
+        needsSchemaSetup={cloudSync.needsSchemaSetup}
+        remoteBackupOffer={cloudSync.remoteBackupOffer}
+        onSignIn={cloudSync.signIn}
+        onSignUp={cloudSync.signUp}
+        onSignOut={cloudSync.signOut}
+        onPushToCloud={cloudSync.pushToCloud}
+        onPullFromCloud={cloudSync.pullFromCloud}
+        onAcceptRemoteBackup={cloudSync.acceptRemoteBackupOffer}
+        onDismissRemoteBackupAndPush={cloudSync.dismissRemoteBackupAndPushLocal}
+        onRetrySchema={cloudSync.retrySchemaAndSync}
+        onClearAuthFeedback={cloudSync.clearAuthFeedback}
+      />
+
+      {/* Section 4: Offline, Backup & Reset */}
       <section className="rounded-2xl bg-[#12151C] border border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 text-base font-semibold text-white">

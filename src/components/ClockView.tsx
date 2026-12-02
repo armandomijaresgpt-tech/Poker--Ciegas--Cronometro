@@ -184,6 +184,11 @@ export const ClockView: React.FC<ClockViewProps> = ({
     );
     return (
       <section className="max-w-3xl mx-auto rounded-2xl bg-[#12151C] border border-white/[0.08] p-6 sm:p-10 text-center space-y-6">
+        <img
+          src="/logo.png"
+          alt="Logo Bunker Tenerife"
+          className="w-20 h-20 sm:w-24 sm:h-24 mx-auto rounded-full object-contain drop-shadow-xl"
+        />
         <div className="text-xs font-medium text-slate-400">
           Bienvenida al torneo · {activePreset.name}
         </div>
@@ -478,7 +483,15 @@ export const ClockView: React.FC<ClockViewProps> = ({
     >
       {/* Top contextual strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div data-tour="clock-header" className="min-w-0">
+        <div data-tour="clock-header" className="min-w-0 flex items-center gap-3">
+          {fullscreenMode && (
+            <img
+              src="/logo.png"
+              alt="Logo Bunker Tenerife"
+              className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-contain shrink-0"
+            />
+          )}
+          <div className="min-w-0">
           {editingTitle ? (
             <input
               type="text"
@@ -530,6 +543,7 @@ export const ClockView: React.FC<ClockViewProps> = ({
                 </span>
               </>
             )}
+          </div>
           </div>
         </div>
 

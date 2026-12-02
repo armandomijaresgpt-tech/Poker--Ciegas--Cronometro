@@ -27,6 +27,7 @@ import {
   UndoEntry,
 } from '../types/poker';
 import { playSoundEvent, triggerVibration, unlockAudio } from '../utils/soundEngine';
+import { safeJsonParse, sanitizePersistedState } from '../utils/stateSanitizer';
 
 const STORAGE_KEY = 'mesapoker_state_v2';
 const LEGACY_STORAGE_KEY = 'mesapoker_state_v1';
@@ -58,65 +59,8 @@ function loadInitialState(): PersistedPokerState {
       window.localStorage.getItem(STORAGE_KEY) ||
       window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PersistedPokerState> & {
-      settings?: Partial<PokerSettings> & { anteEnabled?: boolean };
-    };
-    const presets =
-      Array.isArray(parsed.presets) && parsed.presets.length > 0 ? parsed.presets : fallbackPresets;
-    const activePreset =
-      presets.find((p) => p.id === parsed.activePresetId) || presets[0];
-    const safeIdx = Math.min(
-      Math.max(0, parsed.currentLevelIndex ?? 0),
-      Math.max(0, activePreset.levels.length - 1)
-    );
-    const activeLevel = activePreset.levels[safeIdx];
-    const safeSeconds =
-      typeof parsed.secondsRemaining === 'number' && parsed.secondsRemaining >= 0
-        ? parsed.secondsRemaining
-        : (activeLevel?.durationMinutes ?? 20) * 60;
-
-    // Migrate v1 anteEnabled boolean -> anteMode
-    const migratedSettings: PokerSettings = {
-      ...DEFAULT_SETTINGS,
-      ...(parsed.settings || {}),
-    };
-    if (
-      parsed.settings &&
-      parsed.settings.anteEnabled !== undefined &&
-      !parsed.settings.anteMode
-    ) {
-      migratedSettings.anteMode = parsed.settings.anteEnabled ? 'per_player' : 'none';
-    }
-
-    // Always enforce virtual currency 'fichas'
-    const rawMoney = { ...DEFAULT_MONEY_CONFIG, ...(parsed.moneyConfig || {}) };
-    rawMoney.currency = 'fichas';
-
-    return {
-      tournamentTitle: parsed.tournamentTitle || fallback.tournamentTitle,
-      presets,
-      activePresetId: activePreset.id,
-      currentLevelIndex: safeIdx,
-      secondsRemaining: safeSeconds,
-      totalElapsedSeconds:
-        typeof parsed.totalElapsedSeconds === 'number' ? parsed.totalElapsedSeconds : 0,
-      settings: migratedSettings,
-      tableStats: { ...DEFAULT_TABLE_STATS, ...(parsed.tableStats || {}) },
-      moneyConfig: rawMoney,
-      chips:
-        Array.isArray(parsed.chips) && parsed.chips.length > 0
-          ? parsed.chips
-          : fallback.chips,
-      playerDatabase: Array.isArray(parsed.playerDatabase) ? parsed.playerDatabase : [],
-      activePlayers: Array.isArray(parsed.activePlayers) ? parsed.activePlayers : [],
-      completedGames: Array.isArray(parsed.completedGames) ? parsed.completedGames : [],
-      leagues:
-        Array.isArray(parsed.leagues) && parsed.leagues.length > 0
-          ? parsed.leagues
-          : fallback.leagues,
-      activeLeagueId:
-        parsed.activeLeagueId !== undefined ? parsed.activeLeagueId : fallback.activeLeagueId,
-    };
+    const parsed = safeJsonParse<unknown>(raw);
+    return sanitizePersistedState(parsed) ?? fallback;
   } catch {
     return fallback;
   }
@@ -189,6 +133,7 @@ export function usePokerClock() {
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [lastAlertBanner, setLastAlertBanner] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [clubRevision, setClubRevision] = useState<number>(0);
 
   // Shot clock ("Call the Clock!") state
   const [shotClockActive, setShotClockActive] = useState<boolean>(false);
@@ -200,6 +145,8 @@ export function usePokerClock() {
   const lastTickAtRef = useRef<number | null>(null);
   const warningFiredForLevelRef = useRef<string | null>(null);
   const lastCountdownSecondRef = useRef<number | null>(null);
+  const isHydratedMountRef = useRef<boolean>(true);
+  const suppressRevisionBumpRef = useRef<boolean>(false);
 
   const activePreset = useMemo(
     () => presets.find((p) => p.id === activePresetId) || presets[0],
@@ -309,6 +256,32 @@ export function usePokerClock() {
     safeLevelIndex,
     secondsRemaining,
     totalElapsedSeconds,
+    settings,
+    tableStats,
+    moneyConfig,
+    chips,
+    playerDatabase,
+    activePlayers,
+    completedGames,
+    leagues,
+    activeLeagueId,
+  ]);
+
+  // Track structural/club mutations (excludes 1s clock ticks) for cloud sync
+  useEffect(() => {
+    if (isHydratedMountRef.current) {
+      isHydratedMountRef.current = false;
+      return;
+    }
+    if (suppressRevisionBumpRef.current) {
+      suppressRevisionBumpRef.current = false;
+      return;
+    }
+    setClubRevision((r) => r + 1);
+  }, [
+    tournamentTitle,
+    presets,
+    activePresetId,
     settings,
     tableStats,
     moneyConfig,
@@ -900,18 +873,32 @@ export function usePokerClock() {
 
   const updateLevelInActivePreset = useCallback(
     (levelId: string, patch: Partial<BlindLevel>) => {
+      const clampedPatch: Partial<BlindLevel> = { ...patch };
+      if (clampedPatch.durationMinutes !== undefined) {
+        clampedPatch.durationMinutes = Math.max(1, Math.min(180, Math.round(clampedPatch.durationMinutes)));
+      }
+      if (clampedPatch.smallBlind !== undefined) {
+        clampedPatch.smallBlind = Math.max(1, Math.round(clampedPatch.smallBlind));
+      }
+      if (clampedPatch.bigBlind !== undefined) {
+        clampedPatch.bigBlind = Math.max(1, Math.round(clampedPatch.bigBlind));
+      }
+      if (clampedPatch.ante !== undefined) {
+        clampedPatch.ante = Math.max(0, Math.round(clampedPatch.ante));
+      }
+
       setPresets((prev) =>
         prev.map((preset) => {
           if (preset.id !== activePresetId) return preset;
           const updatedLevels = preset.levels.map((lvl) =>
-            lvl.id === levelId ? { ...lvl, ...patch } : lvl
+            lvl.id === levelId ? { ...lvl, ...clampedPatch } : lvl
           );
           return { ...preset, levels: updatedLevels };
         })
       );
 
-      if (patch.durationMinutes !== undefined && levelId === currentLevel.id && !isRunning) {
-        setSecondsRemaining(Math.max(1, patch.durationMinutes) * 60);
+      if (clampedPatch.durationMinutes !== undefined && levelId === currentLevel.id && !isRunning) {
+        setSecondsRemaining(clampedPatch.durationMinutes * 60);
       }
     },
     [activePresetId, currentLevel.id, isRunning]
@@ -946,17 +933,18 @@ export function usePokerClock() {
 
   const removeLevelFromActivePreset = useCallback(
     (levelId: string) => {
+      const targetPreset = presets.find((p) => p.id === activePresetId);
+      if (!targetPreset || targetPreset.levels.length <= 1) return;
+      const nextCount = targetPreset.levels.filter((l) => l.id !== levelId).length;
       setPresets((prev) =>
         prev.map((preset) => {
-          if (preset.id !== activePresetId) return preset;
-          if (preset.levels.length <= 1) return preset;
-          const filtered = preset.levels.filter((l) => l.id !== levelId);
-          return { ...preset, levels: filtered };
+          if (preset.id !== activePresetId || preset.levels.length <= 1) return preset;
+          return { ...preset, levels: preset.levels.filter((l) => l.id !== levelId) };
         })
       );
-      setCurrentLevelIndex((idx) => Math.max(0, Math.min(idx, levels.length - 2)));
+      setCurrentLevelIndex((idx) => Math.max(0, Math.min(idx, nextCount - 1)));
     },
-    [activePresetId, levels.length]
+    [activePresetId, presets]
   );
 
   const moveLevelInActivePreset = useCallback(
@@ -1048,9 +1036,15 @@ export function usePokerClock() {
     showTemporaryBanner('Estructuras restablecidas a valores originales');
   }, [showTemporaryBanner]);
 
-  const updateSettings = useCallback((patch: Partial<PokerSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updateSettings = useCallback(
+    (patch: Partial<PokerSettings>) => {
+      setSettings((prev) => ({ ...prev, ...patch }));
+      if (patch.shotClockSeconds !== undefined && !shotClockActive) {
+        setShotClockRemaining(Math.max(5, Math.min(120, patch.shotClockSeconds)));
+      }
+    },
+    [shotClockActive]
+  );
 
   const updateTableStats = useCallback((patch: Partial<TableStats>) => {
     setTableStats((prev) => {
@@ -1145,30 +1139,33 @@ export function usePokerClock() {
               })
               .map((p) => p.id);
 
-      const results: GameResultRecord[] = orderedIds.map((entryId, index) => {
-        const p = activePlayers.find((ap) => ap.id === entryId)!;
-        const position = index + 1;
-        const pctObj = moneyConfig.payoutPercentages[position - 1];
-        const prize = pctObj ? Math.round((actualPrizePool * pctObj) / 100) : 0;
-        const cost =
-          moneyConfig.buyIn +
-          p.rebuys * moneyConfig.rebuyCost +
-          (p.addOn ? moneyConfig.addOnCost : 0);
-        const posPts = activeLeague
-          ? activeLeague.pointsByPosition[index] ?? 1
-          : 0;
-        const koPts = activeLeague ? p.knockouts * activeLeague.pointsPerKO : 0;
+      const results: GameResultRecord[] = orderedIds
+        .map((entryId, index): GameResultRecord | null => {
+          const p = activePlayers.find((ap) => ap.id === entryId);
+          if (!p) return null;
+          const position = index + 1;
+          const pctObj = moneyConfig.payoutPercentages[position - 1];
+          const prize = pctObj ? Math.round((actualPrizePool * pctObj) / 100) : 0;
+          const cost =
+            moneyConfig.buyIn +
+            p.rebuys * moneyConfig.rebuyCost +
+            (p.addOn ? moneyConfig.addOnCost : 0);
+          const posPts = activeLeague
+            ? activeLeague.pointsByPosition[index] ?? 1
+            : 0;
+          const koPts = activeLeague ? p.knockouts * activeLeague.pointsPerKO : 0;
 
-        return {
-          playerId: p.playerId,
-          name: p.name,
-          position,
-          prize,
-          cost,
-          knockouts: p.knockouts,
-          points: posPts + koPts,
-        };
-      });
+          return {
+            playerId: p.playerId,
+            name: p.name,
+            position,
+            prize,
+            cost,
+            knockouts: p.knockouts,
+            points: posPts + koPts,
+          };
+        })
+        .filter((r): r is GameResultRecord => r !== null);
 
       const gameRecord: CompletedGame = {
         id: `game-${Date.now()}`,
@@ -1184,16 +1181,17 @@ export function usePokerClock() {
         results,
       };
 
+      const resetRoster = activePlayers.map((p) => ({
+        ...p,
+        rebuys: 0,
+        addOn: false,
+        knockouts: 0,
+        eliminatedOrder: null,
+      }));
+
       setCompletedGames((prev) => [gameRecord, ...prev]);
-      setActivePlayers((prev) =>
-        prev.map((p) => ({
-          ...p,
-          rebuys: 0,
-          addOn: false,
-          knockouts: 0,
-          eliminatedOrder: null,
-        }))
-      );
+      setActivePlayers(resetRoster);
+      syncStatsFromRoster(resetRoster);
       setIsRunning(false);
       showTemporaryBanner('Partida guardada en el Historial y Liga');
     },
@@ -1204,6 +1202,7 @@ export function usePokerClock() {
       tournamentTitle,
       activePreset.name,
       activeLeagueId,
+      syncStatsFromRoster,
       showTemporaryBanner,
     ]
   );
@@ -1311,9 +1310,9 @@ export function usePokerClock() {
     [settings.volume, settings.soundProfile]
   );
 
-  // Export & Import JSON Backup (100% offline portability)
-  const exportBackupJson = useCallback(() => {
-    const payload: PersistedPokerState = {
+  // Snapshot getter & remote/backup applier
+  const getPersistedSnapshot = useCallback((): PersistedPokerState => {
+    return {
       tournamentTitle,
       presets,
       activePresetId,
@@ -1330,7 +1329,6 @@ export function usePokerClock() {
       leagues,
       activeLeagueId,
     };
-    return JSON.stringify(payload, null, 2);
   }, [
     tournamentTitle,
     presets,
@@ -1349,45 +1347,60 @@ export function usePokerClock() {
     activeLeagueId,
   ]);
 
-  const importBackupJson = useCallback(
-    (jsonText: string): boolean => {
+  const exportBackupJson = useCallback(() => {
+    return JSON.stringify(getPersistedSnapshot(), null, 2);
+  }, [getPersistedSnapshot]);
+
+  const applyPersistedState = useCallback(
+    (
+      parsed: Partial<PersistedPokerState>,
+      bannerMessage = 'Datos sincronizados correctamente',
+      fromRemote = false
+    ): boolean => {
       try {
-        const parsed = JSON.parse(jsonText) as Partial<PersistedPokerState>;
-        if (!parsed || !Array.isArray(parsed.presets) || parsed.presets.length === 0) {
+        const clean = sanitizePersistedState(parsed);
+        if (!clean) {
           return false;
         }
-        setTournamentTitle(parsed.tournamentTitle || 'Póker entre Amigos');
-        setPresets(parsed.presets);
-        setActivePresetId(parsed.activePresetId || parsed.presets[0].id);
-        setCurrentLevelIndex(parsed.currentLevelIndex || 0);
-        setSecondsRemaining(
-          parsed.secondsRemaining ?? parsed.presets[0].levels[0].durationMinutes * 60
-        );
-        if (parsed.settings) setSettings({ ...DEFAULT_SETTINGS, ...parsed.settings });
-        if (parsed.tableStats) setTableStats({ ...DEFAULT_TABLE_STATS, ...parsed.tableStats });
-        if (parsed.moneyConfig) {
-          setMoneyConfig({
-            ...DEFAULT_MONEY_CONFIG,
-            ...parsed.moneyConfig,
-            currency: 'fichas',
-          });
+        if (fromRemote) {
+          suppressRevisionBumpRef.current = true;
         }
-        if (Array.isArray(parsed.chips)) setChips(parsed.chips);
-        if (Array.isArray(parsed.playerDatabase)) setPlayerDatabase(parsed.playerDatabase);
-        if (Array.isArray(parsed.activePlayers)) setActivePlayers(parsed.activePlayers);
-        if (Array.isArray(parsed.completedGames)) setCompletedGames(parsed.completedGames);
-        if (Array.isArray(parsed.leagues) && parsed.leagues.length > 0) {
-          setLeagues(parsed.leagues);
-        }
-        if (parsed.activeLeagueId !== undefined) setActiveLeagueId(parsed.activeLeagueId);
+        setTournamentTitle(clean.tournamentTitle);
+        setPresets(clean.presets);
+        setActivePresetId(clean.activePresetId);
+        setCurrentLevelIndex(clean.currentLevelIndex);
+        setSecondsRemaining(clean.secondsRemaining);
+        setTotalElapsedSeconds(clean.totalElapsedSeconds);
+        setSettings(clean.settings);
+        setTableStats(clean.tableStats);
+        setMoneyConfig(clean.moneyConfig);
+        setChips(clean.chips);
+        setPlayerDatabase(clean.playerDatabase);
+        setActivePlayers(clean.activePlayers);
+        setCompletedGames(clean.completedGames);
+        setLeagues(clean.leagues);
+        setActiveLeagueId(clean.activeLeagueId);
+        setShotClockActive(false);
+        setShotClockRemaining(clean.settings.shotClockSeconds);
+        setUndoStack([]);
         setIsRunning(false);
-        showTemporaryBanner('Copia de seguridad restaurada');
+        showTemporaryBanner(bannerMessage);
         return true;
       } catch {
+        suppressRevisionBumpRef.current = false;
         return false;
       }
     },
     [showTemporaryBanner]
+  );
+
+  const importBackupJson = useCallback(
+    (jsonText: string): boolean => {
+      const parsed = safeJsonParse<Partial<PersistedPokerState>>(jsonText);
+      if (!parsed) return false;
+      return applyPersistedState(parsed, 'Copia de seguridad restaurada', false);
+    },
+    [applyPersistedState]
   );
 
   const levelDurationSeconds = Math.max(1, currentLevel.durationMinutes * 60);
@@ -1504,5 +1517,8 @@ export function usePokerClock() {
     testSound,
     exportBackupJson,
     importBackupJson,
+    clubRevision,
+    getPersistedSnapshot,
+    applyPersistedState,
   };
 }

@@ -148,7 +148,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     category: 'Ajustes',
     title: 'Sonidos, temas y respaldo',
     description:
-      'Elige color, prueba cada timbre (ciegas, descanso, 1m, 10s y Call Clock) y exporta copias JSON sin internet.',
+      'Elige color, prueba cada timbre (ciegas, descanso, 1m, 10s y Call Clock), sincroniza en la nube (Supabase) o exporta copias JSON.',
     tip: 'Puedes activar el Modo Explorar Tooltips para tocar cualquier botón y ver qué hace.',
   },
 ];

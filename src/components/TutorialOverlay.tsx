@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
-  GraduationCap,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -300,7 +299,11 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
         {/* Top Meta + Close */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-slate-400 min-w-0">
-            <GraduationCap className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" style={{ color: accentHex }} />
+            <img
+              src="/logo.png"
+              alt="Logo Bunker Tenerife"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded-full object-contain shrink-0"
+            />
             <span className="truncate">{step.category}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-tabular shrink-0">
