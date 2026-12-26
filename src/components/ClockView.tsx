@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Play,
   Pause,
@@ -31,13 +31,14 @@ import {
   TableStats,
   TournamentMoneyConfig,
 } from '../types/poker';
-import { formatChipValue, formatTime } from '../hooks/usePokerClock';
+import { formatChipValue, formatTime, sumVariableAmounts } from '../hooks/usePokerClock';
 import {
   calculateChipDistribution,
   HAND_RANKINGS,
   THEME_PALETTES,
 } from '../data/presets';
 import { ChipBadge } from './ChipBadge';
+import { NumericInput } from './NumericInput';
 import { Tooltip } from './Tooltip';
 
 interface ClockViewProps {
@@ -79,8 +80,11 @@ interface ClockViewProps {
   onUndoTableAction: () => void;
   onQuickAddPlayer: () => void;
   onQuickEliminatePlayer: () => void;
-  onQuickAddRebuy: () => void;
-  onQuickAddAddOn: () => void;
+  onQuickAddRebuy: (customAmount?: number) => void;
+  onQuickRemoveRebuy: () => void;
+  onQuickAddAddOn: (customAmount?: number) => void;
+  onQuickRemoveAddOn: () => void;
+  onUpdateMoneyConfig: (patch: Partial<TournamentMoneyConfig>) => void;
   onToggleFullscreen: () => void;
   onToggleDisplayMode: () => void;
   onTogglePlayPause: () => void;
@@ -136,7 +140,10 @@ export const ClockView: React.FC<ClockViewProps> = ({
   onQuickAddPlayer,
   onQuickEliminatePlayer,
   onQuickAddRebuy,
+  onQuickRemoveRebuy,
   onQuickAddAddOn,
+  onQuickRemoveAddOn,
+  onUpdateMoneyConfig,
   onToggleFullscreen,
   onToggleDisplayMode,
   onTogglePlayPause,
@@ -1062,6 +1069,7 @@ export const ClockView: React.FC<ClockViewProps> = ({
             >
               <TableStatsBlock
                 tableStats={tableStats}
+                moneyConfig={moneyConfig}
                 averageStack={averageStack}
                 averageBigBlinds={averageBigBlinds}
                 undoCount={undoCount}
@@ -1069,7 +1077,10 @@ export const ClockView: React.FC<ClockViewProps> = ({
                 onQuickAddPlayer={onQuickAddPlayer}
                 onQuickEliminatePlayer={onQuickEliminatePlayer}
                 onQuickAddRebuy={onQuickAddRebuy}
+                onQuickRemoveRebuy={onQuickRemoveRebuy}
                 onQuickAddAddOn={onQuickAddAddOn}
+                onQuickRemoveAddOn={onQuickRemoveAddOn}
+                onUpdateMoneyConfig={onUpdateMoneyConfig}
                 onUpdate={onUpdateTableStats}
               />
             </div>
@@ -1380,19 +1391,24 @@ const InlineShotClockBar: React.FC<InlineShotClockBarProps> = ({
 
 interface TableStatsBlockProps {
   tableStats: TableStats;
+  moneyConfig: TournamentMoneyConfig;
   averageStack: number;
   averageBigBlinds: number | null;
   undoCount: number;
   onUndo: () => void;
   onQuickAddPlayer: () => void;
   onQuickEliminatePlayer: () => void;
-  onQuickAddRebuy: () => void;
-  onQuickAddAddOn: () => void;
+  onQuickAddRebuy: (customAmount?: number) => void;
+  onQuickRemoveRebuy: () => void;
+  onQuickAddAddOn: (customAmount?: number) => void;
+  onQuickRemoveAddOn: () => void;
+  onUpdateMoneyConfig: (patch: Partial<TournamentMoneyConfig>) => void;
   onUpdate: (patch: Partial<TableStats>) => void;
 }
 
 const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
   tableStats,
+  moneyConfig,
   averageStack,
   averageBigBlinds,
   undoCount,
@@ -1400,9 +1416,44 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
   onQuickAddPlayer,
   onQuickEliminatePlayer,
   onQuickAddRebuy,
+  onQuickRemoveRebuy,
   onQuickAddAddOn,
+  onQuickRemoveAddOn,
+  onUpdateMoneyConfig,
   onUpdate,
 }) => {
+  const [liveRebuyCost, setLiveRebuyCost] = useState<number>(moneyConfig.rebuyCost);
+  const [liveAddOnCost, setLiveAddOnCost] = useState<number>(moneyConfig.addOnCost);
+
+  useEffect(() => {
+    setLiveRebuyCost(moneyConfig.rebuyCost);
+  }, [moneyConfig.rebuyCost]);
+
+  useEffect(() => {
+    setLiveAddOnCost(moneyConfig.addOnCost);
+  }, [moneyConfig.addOnCost]);
+
+  const rebuyAmounts =
+    tableStats.totalRebuys > 0 && tableStats.rebuyAmounts
+      ? tableStats.rebuyAmounts.slice(0, tableStats.totalRebuys)
+      : [];
+  const addOnAmounts =
+    tableStats.totalAddOns > 0 && tableStats.addOnAmounts
+      ? tableStats.addOnAmounts.slice(0, tableStats.totalAddOns)
+      : [];
+  const hasMixedRebuys = new Set(rebuyAmounts).size > 1;
+  const hasMixedAddOns = new Set(addOnAmounts).size > 1;
+  const totalRebuyValue = sumVariableAmounts(
+    tableStats.totalRebuys,
+    tableStats.rebuyAmounts,
+    moneyConfig.rebuyCost
+  );
+  const totalAddOnValue = sumVariableAmounts(
+    tableStats.totalAddOns,
+    tableStats.addOnAmounts,
+    moneyConfig.addOnCost
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1464,52 +1515,183 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
         </Tooltip>
       </div>
 
-      {/* Quick +Player / +Rebuy / +Add-on / -Player buttons */}
+      {/* Quick 1-by-1 +Jugador / -Rebuy|+Rebuy / -Add-on|+Add-on / -Jugador controls */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <Tooltip title="Añadir jugador" content="Suma +1 jugador activo y +1 entrada inicial a la bolsa de premios." className="w-full">
+        <Tooltip title="Añadir 1 jugador" content="Suma exactamente +1 jugador activo y +1 entrada a la bolsa de premios." className="w-full order-1 sm:order-1">
           <button
             type="button"
             onClick={onQuickAddPlayer}
-            className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-xs sm:text-sm font-semibold text-emerald-300 cursor-pointer"
+            className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-xs sm:text-sm font-semibold text-emerald-300 cursor-pointer active:scale-[0.98] transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>Jugador</span>
           </button>
         </Tooltip>
 
-        <Tooltip title="Registrar Rebuy" content="Suma +1 recompra a la bolsa de premios y añade sus fichas al stack promedio." className="w-full">
-          <button
-            type="button"
-            onClick={onQuickAddRebuy}
-            className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] text-xs sm:text-sm font-semibold text-slate-200 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Rebuy</span>
-          </button>
+        <Tooltip
+          title="Control de Rebuys"
+          content={`Pulsa - para quitar 1 rebuy o + para sumar 1 rebuy de ${formatChipValue(liveRebuyCost)}.`}
+          className="w-full order-3 sm:order-2"
+        >
+          <div className="w-full min-h-[44px] flex items-stretch rounded-xl bg-[#181C26] border border-white/[0.08] overflow-hidden">
+            <button
+              type="button"
+              onClick={onQuickRemoveRebuy}
+              disabled={tableStats.totalRebuys <= 0}
+              aria-label="Restar 1 Rebuy"
+              className="w-10 shrink-0 flex items-center justify-center text-rose-300 hover:bg-rose-600/20 disabled:opacity-30 disabled:hover:bg-transparent border-r border-white/[0.08] cursor-pointer transition-colors"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <span className="flex-1 flex items-center justify-center text-xs sm:text-sm font-semibold text-slate-200 px-1 select-none">
+              Rebuy
+            </span>
+            <button
+              type="button"
+              onClick={() => onQuickAddRebuy(liveRebuyCost)}
+              aria-label="Sumar 1 Rebuy"
+              className="w-10 shrink-0 flex items-center justify-center text-emerald-300 hover:bg-emerald-600/20 border-l border-white/[0.08] cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
         </Tooltip>
 
-        <Tooltip title="Registrar Add-on" content="Suma +1 add-on a la bolsa de premios y añade sus fichas al promedio de la mesa." className="w-full">
-          <button
-            type="button"
-            onClick={onQuickAddAddOn}
-            className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] text-xs sm:text-sm font-semibold text-slate-200 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add-on</span>
-          </button>
+        <Tooltip
+          title="Control de Add-ons"
+          content={`Pulsa - para quitar 1 add-on o + para sumar 1 add-on de ${formatChipValue(liveAddOnCost)}.`}
+          className="w-full order-4 sm:order-3"
+        >
+          <div className="w-full min-h-[44px] flex items-stretch rounded-xl bg-[#181C26] border border-white/[0.08] overflow-hidden">
+            <button
+              type="button"
+              onClick={onQuickRemoveAddOn}
+              disabled={tableStats.totalAddOns <= 0}
+              aria-label="Restar 1 Add-on"
+              className="w-10 shrink-0 flex items-center justify-center text-rose-300 hover:bg-rose-600/20 disabled:opacity-30 disabled:hover:bg-transparent border-r border-white/[0.08] cursor-pointer transition-colors"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <span className="flex-1 flex items-center justify-center text-xs sm:text-sm font-semibold text-slate-200 px-1 select-none">
+              Add-on
+            </span>
+            <button
+              type="button"
+              onClick={() => onQuickAddAddOn(liveAddOnCost)}
+              aria-label="Sumar 1 Add-on"
+              className="w-10 shrink-0 flex items-center justify-center text-emerald-300 hover:bg-emerald-600/20 border-l border-white/[0.08] cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
         </Tooltip>
 
-        <Tooltip title="Eliminar jugador" content="Resta 1 jugador activo y suma +1 Knockout recalculando la media de fichas." className="w-full">
+        <Tooltip title="Quitar 1 jugador" content="Resta exactamente 1 jugador activo y suma +1 Knockout recalculando la media de fichas." className="w-full order-2 sm:order-4">
           <button
             type="button"
             onClick={onQuickEliminatePlayer}
             disabled={tableStats.playersRemaining <= 1}
-            className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 disabled:opacity-35 border border-rose-500/30 text-xs sm:text-sm font-semibold text-rose-300 cursor-pointer"
+            className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 disabled:opacity-35 border border-rose-500/30 text-xs sm:text-sm font-semibold text-rose-300 cursor-pointer active:scale-[0.98] transition-all"
           >
             <Minus className="w-4 h-4" />
             <span>Jugador</span>
           </button>
         </Tooltip>
+      </div>
+
+      {/* Live editable prices for Buy-in / Rebuy / Add-on */}
+      <div className="rounded-xl bg-[#0A0C10]/70 border border-white/[0.06] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span className="font-medium text-slate-300">
+            Precios rápidos (editables en vivo)
+          </span>
+          <span>Cambia la cifra antes de pulsar + si varía</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="space-y-1">
+            <label className="block text-[11px] text-slate-400">Entrada (Buy-in)</label>
+            <NumericInput
+              min={0}
+              step={1}
+              value={moneyConfig.buyIn}
+              aria-label="Precio de entrada"
+              onChange={(val) => onUpdateMoneyConfig({ buyIn: val })}
+              className="min-h-[38px] w-full rounded-lg bg-[#12151C] border border-white/10 px-2.5 text-sm font-mono-tabular text-white"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <label className="text-[11px] text-slate-400">Rebuy (próximo)</label>
+              {liveRebuyCost !== moneyConfig.rebuyCost && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateMoneyConfig({ rebuyCost: liveRebuyCost })}
+                  className="text-[10px] font-medium text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  Guardar defecto
+                </button>
+              )}
+            </div>
+            <NumericInput
+              min={0}
+              step={1}
+              value={liveRebuyCost}
+              aria-label="Precio del próximo Rebuy"
+              onChange={setLiveRebuyCost}
+              className={`min-h-[38px] w-full rounded-lg bg-[#12151C] border px-2.5 text-sm font-mono-tabular text-white ${
+                liveRebuyCost !== moneyConfig.rebuyCost
+                  ? 'border-amber-400/50'
+                  : 'border-white/10'
+              }`}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <label className="text-[11px] text-slate-400">Add-on (próximo)</label>
+              {liveAddOnCost !== moneyConfig.addOnCost && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateMoneyConfig({ addOnCost: liveAddOnCost })}
+                  className="text-[10px] font-medium text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  Guardar defecto
+                </button>
+              )}
+            </div>
+            <NumericInput
+              min={0}
+              step={1}
+              value={liveAddOnCost}
+              aria-label="Precio del próximo Add-on"
+              onChange={setLiveAddOnCost}
+              className={`min-h-[38px] w-full rounded-lg bg-[#12151C] border px-2.5 text-sm font-mono-tabular text-white ${
+                liveAddOnCost !== moneyConfig.addOnCost
+                  ? 'border-amber-400/50'
+                  : 'border-white/10'
+              }`}
+            />
+          </div>
+        </div>
+
+        {(hasMixedRebuys || hasMixedAddOns) && (
+          <div className="pt-1.5 border-t border-white/[0.06] flex flex-col gap-1 text-[11px] font-mono-tabular text-slate-400">
+            {hasMixedRebuys && (
+              <span>
+                Desglose Rebuys: {rebuyAmounts.map((n) => formatChipValue(n)).join(' + ')} ={' '}
+                <strong className="text-slate-200">{formatChipValue(totalRebuyValue)}</strong>
+              </span>
+            )}
+            {hasMixedAddOns && (
+              <span>
+                Desglose Add-ons: {addOnAmounts.map((n) => formatChipValue(n)).join(' + ')} ={' '}
+                <strong className="text-slate-200">{formatChipValue(totalAddOnValue)}</strong>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Manual fine adjusters */}
@@ -1530,30 +1712,6 @@ const TableStatsBlock: React.FC<TableStatsBlockProps> = ({
               className="hover:text-white cursor-pointer"
             >
               -1 Entrada
-            </button>
-          </Tooltip>
-          <span>·</span>
-          <Tooltip title="Restar Rebuy" content="Reduce en 1 el contador de rebuys.">
-            <button
-              type="button"
-              onClick={() =>
-                onUpdate({ totalRebuys: Math.max(0, tableStats.totalRebuys - 1) })
-              }
-              className="hover:text-white cursor-pointer"
-            >
-              -1 Rebuy
-            </button>
-          </Tooltip>
-          <span>·</span>
-          <Tooltip title="Restar Add-on" content="Reduce en 1 el contador de add-ons.">
-            <button
-              type="button"
-              onClick={() =>
-                onUpdate({ totalAddOns: Math.max(0, tableStats.totalAddOns - 1) })
-              }
-              className="hover:text-white cursor-pointer"
-            >
-              -1 Add-on
             </button>
           </Tooltip>
           <span>·</span>

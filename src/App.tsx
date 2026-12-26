@@ -349,7 +349,10 @@ export default function App() {
             onQuickAddPlayer={clock.quickAddPlayer}
             onQuickEliminatePlayer={clock.quickEliminatePlayer}
             onQuickAddRebuy={clock.quickAddRebuy}
+            onQuickRemoveRebuy={clock.quickRemoveRebuy}
             onQuickAddAddOn={clock.quickAddAddOn}
+            onQuickRemoveAddOn={clock.quickRemoveAddOn}
+            onUpdateMoneyConfig={clock.updateMoneyConfig}
             onToggleFullscreen={toggleFullscreen}
             onToggleDisplayMode={() =>
               clock.updateSettings({
@@ -413,6 +416,17 @@ export default function App() {
             onUpdateChip={clock.updateChip}
             onAddChip={clock.addChip}
             onRemoveChip={clock.removeChip}
+            tableStats={clock.tableStats}
+            activePlayers={clock.activePlayers}
+            playerDatabase={clock.playerDatabase}
+            onAddPlayerToActiveGame={clock.addPlayerToActiveGame}
+            onRenamePlayer={clock.renamePlayer}
+            onRemovePlayerFromActiveGame={clock.removePlayerFromActiveGame}
+            onUpdateActivePlayer={clock.updateActivePlayer}
+            onEliminatePlayer={clock.eliminateRosterPlayer}
+            onReinstatePlayer={clock.reinstateRosterPlayer}
+            onAssignRandomSeats={clock.assignRandomSeats}
+            onUpdateTableStats={clock.updateTableStats}
             onUpdateStartingStack={(stack) =>
               clock.updateTableStats({ startingStack: stack })
             }

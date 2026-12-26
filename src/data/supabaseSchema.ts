@@ -1,7 +1,12 @@
 export const SUPABASE_SETUP_SQL = `-- ============================================================================
 -- MesaPoker / Bunker Tenerife — Esquema completo y seguro para Supabase
 -- Ejecuta este script una sola vez en Supabase -> SQL Editor -> New Query
+-- Compatible con: torneos guardados, jugadores, premios auto/manual,
+-- rebuys/add-ons con precio variable, ligas, historial y ajustes.
 -- ============================================================================
+
+-- 0. Extensión necesaria para gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- 1. Tabla principal de espacios de trabajo por usuario
 CREATE TABLE IF NOT EXISTS public.poker_workspaces (
@@ -69,4 +74,7 @@ DROP POLICY IF EXISTS "poker_workspaces_delete_own" ON public.poker_workspaces;
 CREATE POLICY "poker_workspaces_delete_own"
   ON public.poker_workspaces FOR DELETE
   TO authenticated
-  USING (auth.uid() = user_id);`;
+  USING (auth.uid() = user_id);
+
+-- 5. Recargar caché de API PostgREST
+NOTIFY pgrst, 'reload schema';`;

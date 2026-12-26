@@ -259,13 +259,27 @@ function sanitizeTableStats(raw: unknown): TableStats {
     playersRemaining,
     2000
   );
+  const totalRebuys = safeInt(raw.totalRebuys, DEFAULT_TABLE_STATS.totalRebuys, 0, 5000);
+  const totalAddOns = safeInt(raw.totalAddOns, DEFAULT_TABLE_STATS.totalAddOns, 0, 5000);
+  const rebuyAmounts = Array.isArray(raw.rebuyAmounts)
+    ? raw.rebuyAmounts
+        .slice(0, totalRebuys)
+        .map((n) => safeInt(n, 0, 0, 100_000_000))
+    : undefined;
+  const addOnAmounts = Array.isArray(raw.addOnAmounts)
+    ? raw.addOnAmounts
+        .slice(0, totalAddOns)
+        .map((n) => safeInt(n, 0, 0, 100_000_000))
+    : undefined;
   return {
     playersRemaining,
     totalEntries,
-    totalRebuys: safeInt(raw.totalRebuys, DEFAULT_TABLE_STATS.totalRebuys, 0, 5000),
-    totalAddOns: safeInt(raw.totalAddOns, DEFAULT_TABLE_STATS.totalAddOns, 0, 5000),
+    totalRebuys,
+    totalAddOns,
     totalKnockouts: safeInt(raw.totalKnockouts, DEFAULT_TABLE_STATS.totalKnockouts, 0, 5000),
     startingStack: safeInt(raw.startingStack, DEFAULT_TABLE_STATS.startingStack, 100, 100_000_000),
+    ...(rebuyAmounts && rebuyAmounts.length > 0 ? { rebuyAmounts } : {}),
+    ...(addOnAmounts && addOnAmounts.length > 0 ? { addOnAmounts } : {}),
   };
 }
 

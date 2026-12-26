@@ -155,6 +155,8 @@ export interface TableStats {
   totalAddOns: number;
   totalKnockouts: number;
   startingStack: number;
+  rebuyAmounts?: number[];
+  addOnAmounts?: number[];
 }
 
 export interface UndoEntry {

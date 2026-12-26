@@ -92,6 +92,35 @@ export function formatFichas(value: number): string {
   return `${value.toLocaleString('es-ES')} fichas`;
 }
 
+export function sumVariableAmounts(
+  count: number,
+  amounts: number[] | undefined,
+  defaultCost: number
+): number {
+  if (count <= 0) return 0;
+  if (!amounts || amounts.length === 0) return count * Math.max(0, defaultCost);
+  if (amounts.length >= count) {
+    return amounts.slice(0, count).reduce((sum, n) => sum + Math.max(0, n), 0);
+  }
+  const trackedSum = amounts.reduce((sum, n) => sum + Math.max(0, n), 0);
+  return trackedSum + (count - amounts.length) * Math.max(0, defaultCost);
+}
+
+function appendAmount(
+  prevCount: number,
+  prevAmounts: number[] | undefined,
+  defaultCost: number,
+  newAmount: number
+): number[] {
+  const safeDefault = Math.max(0, Math.round(defaultCost));
+  const safeNew = Math.max(0, Math.round(newAmount));
+  const base = prevAmounts ? prevAmounts.slice(0, prevCount) : [];
+  while (base.length < prevCount) {
+    base.push(safeDefault);
+  }
+  return [...base, safeNew];
+}
+
 export interface PlayerLifetimeStat {
   playerId: string;
   name: string;
@@ -661,48 +690,143 @@ export function usePokerClock() {
     }));
   }, [pushUndo, tableStats.playersRemaining]);
 
-  const quickAddRebuy = useCallback(() => {
-    pushUndo('+1 Rebuy');
-    setTableStats((prev) => ({
-      ...prev,
-      totalRebuys: prev.totalRebuys + 1,
-    }));
-  }, [pushUndo]);
-
-  const quickAddAddOn = useCallback(() => {
-    pushUndo('+1 Add-on');
-    setTableStats((prev) => ({
-      ...prev,
-      totalAddOns: prev.totalAddOns + 1,
-    }));
-  }, [pushUndo]);
-
-  // Sync TableStats when editing activePlayers roster
-  const syncStatsFromRoster = useCallback((roster: ActivePlayerEntry[]) => {
-    if (roster.length === 0) {
+  const quickAddRebuy = useCallback(
+    (customAmount?: number) => {
+      const effectiveAmount =
+        customAmount !== undefined && Number.isFinite(customAmount)
+          ? Math.max(0, Math.round(customAmount))
+          : Math.max(0, Math.round(moneyConfig.rebuyCost));
+      pushUndo(`+1 Rebuy (${formatChipValue(effectiveAmount)})`);
       setTableStats((prev) => ({
         ...prev,
-        playersRemaining: 1,
-        totalEntries: 1,
-        totalRebuys: 0,
-        totalAddOns: 0,
-        totalKnockouts: 0,
+        totalRebuys: prev.totalRebuys + 1,
+        rebuyAmounts: appendAmount(
+          prev.totalRebuys,
+          prev.rebuyAmounts,
+          moneyConfig.rebuyCost,
+          effectiveAmount
+        ),
       }));
-      return;
-    }
-    const alive = roster.filter((p) => p.eliminatedOrder === null).length;
-    const rebuys = roster.reduce((s, p) => s + p.rebuys, 0);
-    const addOns = roster.filter((p) => p.addOn).length;
-    const kos = roster.reduce((s, p) => s + p.knockouts, 0);
-    setTableStats((prev) => ({
-      ...prev,
-      playersRemaining: Math.max(1, alive),
-      totalEntries: roster.length,
-      totalRebuys: rebuys,
-      totalAddOns: addOns,
-      totalKnockouts: kos,
-    }));
-  }, []);
+    },
+    [pushUndo, moneyConfig.rebuyCost]
+  );
+
+  const quickRemoveRebuy = useCallback(() => {
+    if (tableStats.totalRebuys <= 0) return;
+    pushUndo('-1 Rebuy');
+    setTableStats((prev) => {
+      if (prev.totalRebuys <= 0) return prev;
+      const nextCount = prev.totalRebuys - 1;
+      const nextAmounts = prev.rebuyAmounts
+        ? prev.rebuyAmounts.slice(0, nextCount)
+        : undefined;
+      return {
+        ...prev,
+        totalRebuys: nextCount,
+        ...(nextAmounts && nextAmounts.length > 0
+          ? { rebuyAmounts: nextAmounts }
+          : { rebuyAmounts: undefined }),
+      };
+    });
+  }, [pushUndo, tableStats.totalRebuys]);
+
+  const quickAddAddOn = useCallback(
+    (customAmount?: number) => {
+      const effectiveAmount =
+        customAmount !== undefined && Number.isFinite(customAmount)
+          ? Math.max(0, Math.round(customAmount))
+          : Math.max(0, Math.round(moneyConfig.addOnCost));
+      pushUndo(`+1 Add-on (${formatChipValue(effectiveAmount)})`);
+      setTableStats((prev) => ({
+        ...prev,
+        totalAddOns: prev.totalAddOns + 1,
+        addOnAmounts: appendAmount(
+          prev.totalAddOns,
+          prev.addOnAmounts,
+          moneyConfig.addOnCost,
+          effectiveAmount
+        ),
+      }));
+    },
+    [pushUndo, moneyConfig.addOnCost]
+  );
+
+  const quickRemoveAddOn = useCallback(() => {
+    if (tableStats.totalAddOns <= 0) return;
+    pushUndo('-1 Add-on');
+    setTableStats((prev) => {
+      if (prev.totalAddOns <= 0) return prev;
+      const nextCount = prev.totalAddOns - 1;
+      const nextAmounts = prev.addOnAmounts
+        ? prev.addOnAmounts.slice(0, nextCount)
+        : undefined;
+      return {
+        ...prev,
+        totalAddOns: nextCount,
+        ...(nextAmounts && nextAmounts.length > 0
+          ? { addOnAmounts: nextAmounts }
+          : { addOnAmounts: undefined }),
+      };
+    });
+  }, [pushUndo, tableStats.totalAddOns]);
+
+  // Sync TableStats when editing activePlayers roster
+  const syncStatsFromRoster = useCallback(
+    (roster: ActivePlayerEntry[]) => {
+      if (roster.length === 0) {
+        setTableStats((prev) => ({
+          ...prev,
+          playersRemaining: 1,
+          totalEntries: 1,
+          totalRebuys: 0,
+          totalAddOns: 0,
+          totalKnockouts: 0,
+          rebuyAmounts: undefined,
+          addOnAmounts: undefined,
+        }));
+        return;
+      }
+      const alive = roster.filter((p) => p.eliminatedOrder === null).length;
+      const rebuys = roster.reduce((s, p) => s + p.rebuys, 0);
+      const addOns = roster.filter((p) => p.addOn).length;
+      const kos = roster.reduce((s, p) => s + p.knockouts, 0);
+      setTableStats((prev) => {
+        let nextRebuyAmounts = prev.rebuyAmounts;
+        if (nextRebuyAmounts && rebuys < nextRebuyAmounts.length) {
+          nextRebuyAmounts = nextRebuyAmounts.slice(0, rebuys);
+        } else if (nextRebuyAmounts && rebuys > nextRebuyAmounts.length) {
+          const padCount = rebuys - nextRebuyAmounts.length;
+          nextRebuyAmounts = [
+            ...nextRebuyAmounts,
+            ...Array.from({ length: padCount }, () => Math.max(0, Math.round(moneyConfig.rebuyCost))),
+          ];
+        }
+
+        let nextAddOnAmounts = prev.addOnAmounts;
+        if (nextAddOnAmounts && addOns < nextAddOnAmounts.length) {
+          nextAddOnAmounts = nextAddOnAmounts.slice(0, addOns);
+        } else if (nextAddOnAmounts && addOns > nextAddOnAmounts.length) {
+          const padCount = addOns - nextAddOnAmounts.length;
+          nextAddOnAmounts = [
+            ...nextAddOnAmounts,
+            ...Array.from({ length: padCount }, () => Math.max(0, Math.round(moneyConfig.addOnCost))),
+          ];
+        }
+
+        return {
+          ...prev,
+          playersRemaining: Math.max(1, alive),
+          totalEntries: roster.length,
+          totalRebuys: rebuys,
+          totalAddOns: addOns,
+          totalKnockouts: kos,
+          rebuyAmounts: nextRebuyAmounts && nextRebuyAmounts.length > 0 ? nextRebuyAmounts : undefined,
+          addOnAmounts: nextAddOnAmounts && nextAddOnAmounts.length > 0 ? nextAddOnAmounts : undefined,
+        };
+      });
+    },
+    [moneyConfig.rebuyCost, moneyConfig.addOnCost]
+  );
 
   // Named Player Roster & Seating & League
   const addPlayerToDatabase = useCallback((rawName: string): PlayerProfile => {
@@ -718,6 +842,23 @@ export function usePokerClock() {
     setPlayerDatabase((prev) => [...prev, profile]);
     return profile;
   }, [playerDatabase]);
+
+  const renamePlayer = useCallback(
+    (entryId: string, newName: string) => {
+      const clean = newName.trim().slice(0, 80);
+      if (!clean) return;
+      const entry = activePlayers.find((p) => p.id === entryId);
+      if (!entry) return;
+      pushUndo(`Renombrar a ${clean}`);
+      setActivePlayers((prev) =>
+        prev.map((p) => (p.id === entryId ? { ...p, name: clean } : p))
+      );
+      setPlayerDatabase((prev) =>
+        prev.map((pl) => (pl.id === entry.playerId ? { ...pl, name: clean } : pl))
+      );
+    },
+    [activePlayers, pushUndo]
+  );
 
   const addPlayerToActiveGame = useCallback(
     (nameOrId: string, isExistingId = false) => {
@@ -1077,6 +1218,18 @@ export function usePokerClock() {
       if (next.totalAddOns < 0) next.totalAddOns = 0;
       if (next.totalKnockouts < 0) next.totalKnockouts = 0;
       if (next.startingStack < 100) next.startingStack = 100;
+      if (next.rebuyAmounts && next.rebuyAmounts.length > next.totalRebuys) {
+        next.rebuyAmounts = next.rebuyAmounts.slice(0, next.totalRebuys);
+      }
+      if (next.rebuyAmounts && next.rebuyAmounts.length === 0) {
+        next.rebuyAmounts = undefined;
+      }
+      if (next.addOnAmounts && next.addOnAmounts.length > next.totalAddOns) {
+        next.addOnAmounts = next.addOnAmounts.slice(0, next.totalAddOns);
+      }
+      if (next.addOnAmounts && next.addOnAmounts.length === 0) {
+        next.addOnAmounts = undefined;
+      }
       return next;
     });
   }, []);
@@ -1109,12 +1262,12 @@ export function usePokerClock() {
     setChips((prev) => (prev.length <= 1 ? prev : prev.filter((c) => c.id !== chipId)));
   }, []);
 
-  // Prize Pool & Payout Calculations (Automatic % or Manual fixed amounts)
+  // Prize Pool & Payout Calculations (Automatic % or Manual fixed amounts, supporting variable Rebuy/Add-on costs)
   const calculatedPrizePool = useMemo(() => {
     const gross =
       tableStats.totalEntries * moneyConfig.buyIn +
-      tableStats.totalRebuys * moneyConfig.rebuyCost +
-      tableStats.totalAddOns * moneyConfig.addOnCost;
+      sumVariableAmounts(tableStats.totalRebuys, tableStats.rebuyAmounts, moneyConfig.rebuyCost) +
+      sumVariableAmounts(tableStats.totalAddOns, tableStats.addOnAmounts, moneyConfig.addOnCost);
     return Math.max(0, gross - moneyConfig.tableFee);
   }, [tableStats, moneyConfig]);
 
@@ -1161,8 +1314,8 @@ export function usePokerClock() {
       const computedPool = Math.max(
         0,
         activePlayers.length * moneyConfig.buyIn +
-          rosterRebuys * moneyConfig.rebuyCost +
-          rosterAddOns * moneyConfig.addOnCost -
+          sumVariableAmounts(rosterRebuys, tableStats.rebuyAmounts, moneyConfig.rebuyCost) +
+          sumVariableAmounts(rosterAddOns, tableStats.addOnAmounts, moneyConfig.addOnCost) -
           moneyConfig.tableFee
       );
       const actualPrizePool =
@@ -1246,6 +1399,8 @@ export function usePokerClock() {
     [
       activePlayers,
       moneyConfig,
+      tableStats.rebuyAmounts,
+      tableStats.addOnAmounts,
       activeLeague,
       tournamentTitle,
       activePreset.name,
@@ -1742,7 +1897,9 @@ export function usePokerClock() {
     quickAddPlayer,
     quickEliminatePlayer,
     quickAddRebuy,
+    quickRemoveRebuy,
     quickAddAddOn,
+    quickRemoveAddOn,
     // Roster & Leagues
     playerDatabase,
     activePlayers,
@@ -1754,6 +1911,7 @@ export function usePokerClock() {
     leagueStandings,
     addPlayerToDatabase,
     addPlayerToActiveGame,
+    renamePlayer,
     removePlayerFromActiveGame,
     updateActivePlayer,
     eliminateRosterPlayer,

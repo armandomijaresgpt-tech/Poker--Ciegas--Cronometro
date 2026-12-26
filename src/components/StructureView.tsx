@@ -21,13 +21,21 @@ import {
   X,
   Save,
   Calendar,
+  Users,
+  UserPlus,
+  Shuffle,
+  UserX,
+  RotateCcw,
 } from 'lucide-react';
 import {
+  ActivePlayerEntry,
   AnteMode,
   BlindLevel,
   ChipDefinition,
+  PlayerProfile,
   SavedTournament,
   StructurePreset,
+  TableStats,
   ThemeColorId,
   TournamentMoneyConfig,
 } from '../types/poker';
@@ -84,11 +92,22 @@ interface StructureViewProps {
   onUpdateChip: (chipId: string, patch: Partial<ChipDefinition>) => void;
   onAddChip: () => void;
   onRemoveChip: (chipId: string) => void;
+  tableStats: TableStats;
+  activePlayers: ActivePlayerEntry[];
+  playerDatabase: PlayerProfile[];
+  onAddPlayerToActiveGame: (nameOrId: string, isExistingId?: boolean) => void;
+  onRenamePlayer: (entryId: string, newName: string) => void;
+  onRemovePlayerFromActiveGame: (entryId: string) => void;
+  onUpdateActivePlayer: (entryId: string, patch: Partial<ActivePlayerEntry>) => void;
+  onEliminatePlayer: (entryId: string) => void;
+  onReinstatePlayer: (entryId: string) => void;
+  onAssignRandomSeats: () => void;
+  onUpdateTableStats: (patch: Partial<TableStats>) => void;
   onUpdateStartingStack: (stack: number) => void;
   onStartPlaying: () => void;
 }
 
-type StructureSubTab = 'tournaments' | 'levels' | 'money' | 'chips';
+type StructureSubTab = 'tournaments' | 'levels' | 'money' | 'chips' | 'players';
 
 export const StructureView: React.FC<StructureViewProps> = ({
   tournamentTitle,
@@ -129,6 +148,17 @@ export const StructureView: React.FC<StructureViewProps> = ({
   onUpdateChip,
   onAddChip,
   onRemoveChip,
+  tableStats,
+  activePlayers,
+  playerDatabase,
+  onAddPlayerToActiveGame,
+  onRenamePlayer,
+  onRemovePlayerFromActiveGame,
+  onUpdateActivePlayer,
+  onEliminatePlayer,
+  onReinstatePlayer,
+  onAssignRandomSeats,
+  onUpdateTableStats,
   onUpdateStartingStack,
   onStartPlaying,
 }) => {
@@ -143,6 +173,9 @@ export const StructureView: React.FC<StructureViewProps> = ({
   const [editingTourneyId, setEditingTourneyId] = useState<string | null>(null);
   const [editTourneyName, setEditTourneyName] = useState('');
   const [editTourneySchedule, setEditTourneySchedule] = useState('');
+  const [newPlayerName, setNewPlayerName] = useState('');
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [editPlayerName, setEditPlayerName] = useState('');
 
   const palette = THEME_PALETTES[themeColor];
   const levels = activePreset.levels;
@@ -165,6 +198,31 @@ export const StructureView: React.FC<StructureViewProps> = ({
     () => calculateChipDistribution(startingStack, lowestChip, chips),
     [startingStack, lowestChip, chips]
   );
+
+  const availableSavedPlayers = useMemo(() => {
+    const activeIds = new Set(activePlayers.map((p) => p.playerId));
+    return playerDatabase.filter((pl) => !activeIds.has(pl.id));
+  }, [activePlayers, playerDatabase]);
+
+  const handleAddPlayerSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newPlayerName.trim();
+    if (!clean) return;
+    onAddPlayerToActiveGame(clean, false);
+    setNewPlayerName('');
+  };
+
+  const startEditPlayer = (p: ActivePlayerEntry) => {
+    setEditingPlayerId(p.id);
+    setEditPlayerName(p.name);
+  };
+
+  const commitEditPlayer = (entryId: string) => {
+    if (editPlayerName.trim()) {
+      onRenamePlayer(entryId, editPlayerName.trim());
+    }
+    setEditingPlayerId(null);
+  };
 
   const handleCreatePreset = (e: React.FormEvent) => {
     e.preventDefault();
@@ -315,6 +373,12 @@ export const StructureView: React.FC<StructureViewProps> = ({
                 label: 'Fichas y Stack',
                 icon: Coins,
                 tip: 'Personaliza los colores y valores de tu maletín y calcula el reparto inicial.',
+              },
+              {
+                id: 'players',
+                label: `Jugadores${activePlayers.length > 0 ? ` (${activePlayers.length})` : ''}`,
+                icon: Users,
+                tip: 'Añade, edita, elimina o sortea asientos de los jugadores antes y durante el torneo.',
               },
             ] as const
           ).map((tab) => {
@@ -1282,16 +1346,16 @@ export const StructureView: React.FC<StructureViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <NumberField
               label="Entrada inicial (Buy-in)"
-              tooltip="Cantidad aportada por cada jugador al inscribirse en el torneo."
+              tooltip="Cantidad aportada por cada jugador al inscribirse en el torneo. Admite cualquier cifra."
               value={moneyConfig.buyIn}
-              step={100}
+              step={1}
               onChange={(v) => onUpdateMoneyConfig({ buyIn: v })}
             />
             <NumberField
               label="Reserva / Organización (Fee)"
               tooltip="Cantidad reservada aparte de la bolsa de premios (para organización, liga o mesa)."
               value={moneyConfig.tableFee}
-              step={50}
+              step={1}
               onChange={(v) => onUpdateMoneyConfig({ tableFee: v })}
             />
             <NumberField
@@ -1301,10 +1365,10 @@ export const StructureView: React.FC<StructureViewProps> = ({
               onChange={(v) => onUpdateMoneyConfig({ rebuyMaxLevel: v })}
             />
             <NumberField
-              label="Coste de Rebuy"
-              tooltip="Aportación sumada a la bolsa de premios por cada recompra."
+              label="Coste de Rebuy (por defecto)"
+              tooltip="Aportación sumada a la bolsa de premios por cada recompra. También puedes cambiarla en vivo desde el reloj si varía."
               value={moneyConfig.rebuyCost}
-              step={100}
+              step={1}
               onChange={(v) => onUpdateMoneyConfig({ rebuyCost: v })}
             />
             <NumberField
@@ -1315,10 +1379,10 @@ export const StructureView: React.FC<StructureViewProps> = ({
               onChange={(v) => onUpdateMoneyConfig({ rebuyStack: v })}
             />
             <NumberField
-              label="Coste de Add-on"
-              tooltip="Aportación sumada a la bolsa de premios por cada Add-on realizado."
+              label="Coste de Add-on (por defecto)"
+              tooltip="Aportación sumada a la bolsa de premios por cada Add-on realizado. También puedes cambiarla en vivo desde el reloj si varía."
               value={moneyConfig.addOnCost}
-              step={100}
+              step={1}
               onChange={(v) => onUpdateMoneyConfig({ addOnCost: v })}
             />
             <NumberField
@@ -1329,6 +1393,9 @@ export const StructureView: React.FC<StructureViewProps> = ({
               onChange={(v) => onUpdateMoneyConfig({ addOnStack: v })}
             />
           </div>
+          <p className="text-[11px] text-slate-400">
+            Consejo: si en mitad del torneo un Rebuy o Add-on tiene una cifra distinta a la entrada inicial, puedes escribir el importe exacto directamente en <strong className="text-slate-200">Reloj → Precios rápidos</strong> antes de pulsar <strong className="text-slate-200">+</strong>.
+          </p>
 
           {/* Payout Mode Selector & Breakdown */}
           <div className="pt-5 border-t border-white/[0.08] space-y-4">
@@ -1619,6 +1686,391 @@ export const StructureView: React.FC<StructureViewProps> = ({
               </div>
             </Tooltip>
           </div>
+        </section>
+      )}
+
+      {/* SUB-TAB 4: PLAYERS ROSTER (BEFORE & DURING TOURNAMENT) */}
+      {subTab === 'players' && (
+        <section className="rounded-2xl bg-[#12151C] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                Jugadores del torneo
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Añade, edita nombres, gestiona rebuys, add-ons, KOs o quita jugadores antes y durante la partida. Todo se sincroniza con el Reloj y la Liga.
+              </p>
+            </div>
+
+            {activePlayers.length > 0 && (
+              <button
+                type="button"
+                onClick={onAssignRandomSeats}
+                className="min-h-[40px] flex items-center justify-center gap-2 rounded-xl bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] px-3.5 py-2 text-xs font-medium text-slate-200 cursor-pointer shrink-0"
+              >
+                <Shuffle className="w-4 h-4 text-slate-300" />
+                <span>Sortear asientos</span>
+              </button>
+            )}
+          </div>
+
+          {/* Summary Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center font-mono-tabular">
+            <div className="rounded-xl bg-[#0A0C10] border border-white/[0.06] py-2.5 px-3">
+              <div className="text-[11px] font-sans text-slate-400">En juego</div>
+              <div className="text-base font-bold text-white">
+                {tableStats.playersRemaining} / {tableStats.totalEntries}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#0A0C10] border border-white/[0.06] py-2.5 px-3">
+              <div className="text-[11px] font-sans text-slate-400">Rebuys</div>
+              <div className="text-base font-bold text-white">{tableStats.totalRebuys}</div>
+            </div>
+            <div className="rounded-xl bg-[#0A0C10] border border-white/[0.06] py-2.5 px-3">
+              <div className="text-[11px] font-sans text-slate-400">Add-ons</div>
+              <div className="text-base font-bold text-white">{tableStats.totalAddOns}</div>
+            </div>
+            <div className="rounded-xl bg-[#0A0C10] border border-white/[0.06] py-2.5 px-3">
+              <div className="text-[11px] font-sans text-slate-400">Bolsa de premios</div>
+              <div className="text-base font-bold text-emerald-400">
+                {formatChipValue(prizePool)}
+              </div>
+            </div>
+          </div>
+
+          {/* Add Player Form */}
+          <form onSubmit={handleAddPlayerSubmit} className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              value={newPlayerName}
+              onChange={(e) => setNewPlayerName(e.target.value)}
+              placeholder="Nombre del jugador (ej. Carlos Méndez)..."
+              maxLength={80}
+              className="flex-1 min-h-[44px] rounded-xl bg-[#0A0C10] border border-white/15 px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-white/35"
+            />
+            <button
+              type="submit"
+              disabled={!newPlayerName.trim()}
+              className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-40 cursor-pointer shrink-0 transition-all"
+              style={{ backgroundColor: palette.primaryHex }}
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Añadir jugador</span>
+            </button>
+          </form>
+
+          {/* Quick-add saved club players */}
+          {availableSavedPlayers.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-medium text-slate-400">
+                Añadir rápido desde tu base de jugadores:
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {availableSavedPlayers.slice(0, 18).map((pl) => (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    onClick={() => onAddPlayerToActiveGame(pl.id, true)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#181C26] hover:bg-[#222735] border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3 h-3 text-emerald-400" />
+                    <span>{pl.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Active Roster List */}
+          {activePlayers.length === 0 ? (
+            <div className="rounded-xl bg-[#0A0C10]/80 border border-dashed border-white/10 p-5 space-y-4">
+              <div className="text-center space-y-1">
+                <p className="text-sm font-medium text-slate-200">
+                  Aún no has registrado jugadores con nombre
+                </p>
+                <p className="text-xs text-slate-400">
+                  Puedes añadirlos arriba uno a uno, o ajustar aquí el conteo rápido numérico.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg mx-auto">
+                <div className="rounded-xl bg-[#12151C] border border-white/[0.08] p-3 space-y-2">
+                  <div className="text-xs text-slate-400 text-center">Jugadores en juego</div>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateTableStats({
+                          playersRemaining: Math.max(1, tableStats.playersRemaining - 1),
+                        })
+                      }
+                      className="w-10 h-10 rounded-lg bg-[#181C26] hover:bg-[#222735] border border-white/10 flex items-center justify-center text-rose-300 cursor-pointer"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <NumericInput
+                      min={1}
+                      value={tableStats.playersRemaining}
+                      onChange={(val) =>
+                        onUpdateTableStats({
+                          playersRemaining: Math.max(1, val),
+                          totalEntries: Math.max(tableStats.totalEntries, val),
+                        })
+                      }
+                      className="w-20 h-10 rounded-lg bg-[#0A0C10] border border-white/15 text-center font-mono-tabular text-sm font-bold text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateTableStats({
+                          playersRemaining: tableStats.playersRemaining + 1,
+                          totalEntries: Math.max(
+                            tableStats.totalEntries,
+                            tableStats.playersRemaining + 1
+                          ),
+                        })
+                      }
+                      className="w-10 h-10 rounded-lg bg-[#181C26] hover:bg-[#222735] border border-white/10 flex items-center justify-center text-emerald-300 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#12151C] border border-white/[0.08] p-3 space-y-2">
+                  <div className="text-xs text-slate-400 text-center">Entradas totales</div>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateTableStats({
+                          totalEntries: Math.max(
+                            tableStats.playersRemaining,
+                            tableStats.totalEntries - 1
+                          ),
+                        })
+                      }
+                      className="w-10 h-10 rounded-lg bg-[#181C26] hover:bg-[#222735] border border-white/10 flex items-center justify-center text-rose-300 cursor-pointer"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <NumericInput
+                      min={1}
+                      value={tableStats.totalEntries}
+                      onChange={(val) =>
+                        onUpdateTableStats({
+                          totalEntries: Math.max(tableStats.playersRemaining, val),
+                        })
+                      }
+                      className="w-20 h-10 rounded-lg bg-[#0A0C10] border border-white/15 text-center font-mono-tabular text-sm font-bold text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateTableStats({ totalEntries: tableStats.totalEntries + 1 })
+                      }
+                      className="w-10 h-10 rounded-lg bg-[#181C26] hover:bg-[#222735] border border-white/10 flex items-center justify-center text-emerald-300 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {activePlayers.map((p) => {
+                const isEliminated = p.eliminatedOrder !== null;
+                const isEditing = editingPlayerId === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    className={`rounded-xl border p-3 sm:p-3.5 transition-colors ${
+                      isEliminated
+                        ? 'bg-[#0A0C10]/60 border-white/[0.05] opacity-75'
+                        : 'bg-[#0A0C10] border-white/[0.08]'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      {/* Name & Seat */}
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        {isEditing ? (
+                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <input
+                              type="text"
+                              value={editPlayerName}
+                              onChange={(e) => setEditPlayerName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') commitEditPlayer(p.id);
+                                if (e.key === 'Escape') setEditingPlayerId(null);
+                              }}
+                              maxLength={80}
+                              autoFocus
+                              className="flex-1 min-w-0 h-9 rounded-lg bg-[#12151C] border border-white/25 px-2.5 text-sm text-white focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => commitEditPlayer(p.id)}
+                              aria-label="Guardar nombre"
+                              className="w-9 h-9 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 flex items-center justify-center text-emerald-300 cursor-pointer shrink-0"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingPlayerId(null)}
+                              aria-label="Cancelar edición"
+                              className="w-9 h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-slate-300 cursor-pointer shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <span
+                              className={`text-sm font-semibold truncate ${
+                                isEliminated ? 'text-slate-400 line-through' : 'text-white'
+                              }`}
+                            >
+                              {p.name}
+                            </span>
+                            {p.tableNumber && p.seatNumber && (
+                              <span className="text-[11px] font-mono-tabular px-2 py-0.5 rounded-md bg-white/[0.06] text-slate-300 shrink-0">
+                                M{p.tableNumber} · A{p.seatNumber}
+                              </span>
+                            )}
+                            {isEliminated && (
+                              <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 shrink-0">
+                                Eliminado
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => startEditPlayer(p)}
+                              aria-label={`Editar nombre de ${p.name}`}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Controls: Rebuy / Add-on / KO / Eliminate / Remove */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Rebuy stepper */}
+                        <div className="inline-flex items-center rounded-lg bg-[#181C26] border border-white/[0.08] overflow-hidden text-xs">
+                          <span className="px-2 text-slate-400">RB</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateActivePlayer(p.id, {
+                                rebuys: Math.max(0, p.rebuys - 1),
+                              })
+                            }
+                            disabled={p.rebuys <= 0}
+                            aria-label="Restar rebuy"
+                            className="w-7 h-8 flex items-center justify-center text-rose-300 hover:bg-rose-600/20 disabled:opacity-30 cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-6 text-center font-mono-tabular font-semibold text-white">
+                            {p.rebuys}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateActivePlayer(p.id, { rebuys: p.rebuys + 1 })
+                            }
+                            aria-label="Sumar rebuy"
+                            className="w-7 h-8 flex items-center justify-center text-emerald-300 hover:bg-emerald-600/20 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Add-on toggle */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateActivePlayer(p.id, { addOn: !p.addOn })
+                          }
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                            p.addOn
+                              ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-[#181C26] border-white/[0.08] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Add-on {p.addOn ? '✓' : '+'}
+                        </button>
+
+                        {/* KO stepper */}
+                        <div className="inline-flex items-center rounded-lg bg-[#181C26] border border-white/[0.08] overflow-hidden text-xs">
+                          <span className="px-2 text-slate-400">KO</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateActivePlayer(p.id, {
+                                knockouts: Math.max(0, p.knockouts - 1),
+                              })
+                            }
+                            disabled={p.knockouts <= 0}
+                            aria-label="Restar knockout"
+                            className="w-7 h-8 flex items-center justify-center text-rose-300 hover:bg-rose-600/20 disabled:opacity-30 cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-6 text-center font-mono-tabular font-semibold text-white">
+                            {p.knockouts}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateActivePlayer(p.id, { knockouts: p.knockouts + 1 })
+                            }
+                            aria-label="Sumar knockout"
+                            className="w-7 h-8 flex items-center justify-center text-emerald-300 hover:bg-emerald-600/20 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Eliminate / Reinstate */}
+                        {isEliminated ? (
+                          <button
+                            type="button"
+                            onClick={() => onReinstatePlayer(p.id)}
+                            className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/30 text-xs font-medium text-emerald-300 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reincorporar</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onEliminatePlayer(p.id)}
+                            className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-medium text-amber-200 cursor-pointer"
+                          >
+                            <UserX className="w-3 h-3" />
+                            <span>Eliminar</span>
+                          </button>
+                        )}
+
+                        {/* Delete */}
+                        <button
+                          type="button"
+                          onClick={() => onRemovePlayerFromActiveGame(p.id)}
+                          aria-label={`Quitar a ${p.name} del torneo`}
+                          className="w-8 h-8 rounded-lg bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/25 flex items-center justify-center text-rose-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
